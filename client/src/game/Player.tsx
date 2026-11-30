@@ -7,7 +7,7 @@ import type { SimEvent } from './sim/events';
 import { addSimEventListener } from './session';
 import { spawnDashTrail } from './fx';
 import { useGameStore } from './useGameStore';
-import { useAudio } from '../lib/stores/useAudio';
+import { playSfx } from './audio';
 import { vibrateGamepad } from './InputManager';
 import { PLAYER_SIZE, BlockType, DEATH_DURATION } from './constants';
 
@@ -71,7 +71,7 @@ export default function Player() {
           if (e.blockType === BlockType.SOFT) {
             targetScale.current.set(1.12, 0.88, 1.12);
             squashTimer.current = 0.1;
-            useAudio.getState().playHit();
+            playSfx('hit');
             vibrateGamepad(40, 0.1);
           }
           break;
@@ -84,12 +84,12 @@ export default function Player() {
           if (e.source === 'dig') {
             targetScale.current.set(1.08, 0.92, 1.08);
             squashTimer.current = 0.06;
-            useAudio.getState().playSuccess();
+            playSfx('success');
             vibrateGamepad(30, 0.15);
           }
           break;
         case 'powerupCollected':
-          useAudio.getState().playSuccess();
+          playSfx('success');
           vibrateGamepad(100, 0.3);
           break;
         case 'died':

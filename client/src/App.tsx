@@ -2,7 +2,7 @@ import { Canvas } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { KeyboardControls } from "@react-three/drei";
 import "@fontsource/pirata-one";
-import { useAudio } from "./lib/stores/useAudio";
+import { initAudio, startMusic, stopMusic, setMusicMode } from "./game/audio";
 import { useGameStore } from "./game/useGameStore";
 import { useControlsStore } from "./game/useControlsStore";
 import { Controls } from "./game/Player";
@@ -32,16 +32,18 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const bg = new Audio("/sounds/background.mp3");
-    bg.loop = true;
-    bg.volume = 0.25;
-    const hit = new Audio("/sounds/hit.mp3");
-    const success = new Audio("/sounds/success.mp3");
-
-    useAudio.getState().setBackgroundMusic(bg);
-    useAudio.getState().setHitSound(hit);
-    useAudio.getState().setSuccessSound(success);
+    initAudio();
   }, []);
+
+  useEffect(() => {
+    if (phase === 'gameover') {
+      stopMusic(1000);
+      return;
+    }
+    if (phase === 'menu') setMusicMode('menu');
+    else setMusicMode(paused ? 'paused' : 'play');
+    startMusic();
+  }, [phase, paused]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

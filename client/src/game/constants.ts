@@ -50,6 +50,10 @@ export enum BlockType {
   POWERUP_SHIELD = 4,
   POWERUP_MAGNET = 5,
   POWERUP_SPEED = 6,
+  CRACKED = 7,
+  TNT = 8,
+  LAVA = 9,
+  POWERUP_DRILL = 10,
 }
 
 export enum GameEvent {

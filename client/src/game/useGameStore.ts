@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { GameEvent } from './constants';
+import { loadSave, updateSave } from './save';
+
+const initialSave = loadSave();
 
 export interface GameStoreState {
   phase: 'menu' | 'playing' | 'gameover';
@@ -9,6 +12,8 @@ export interface GameStoreState {
   depth: number;
   gems: number;
   highScore: number;
+  /** Persistent gem bank across runs (includes the finished run once the game is over). */
+  totalGems: number;
   shieldActive: boolean;
   magnetActive: boolean;
   speedBurstActive: boolean;
@@ -36,7 +41,8 @@ export const useGameStore = create<GameStore>()(
     menuTransition: 0,
     depth: 0,
     gems: 0,
-    highScore: 0,
+    highScore: initialSave.highScore,
+    totalGems: initialSave.totalGems,
     shieldActive: false,
     magnetActive: false,
     speedBurstActive: false,
@@ -65,11 +71,16 @@ export const useGameStore = create<GameStore>()(
       }),
 
     endGame: () =>
-      set((state) => ({
-        phase: 'gameover',
-        paused: false,
-        highScore: Math.max(state.highScore, Math.floor(state.depth)),
-      })),
+      set((state) => {
+        if (state.phase === 'gameover') return {};
+        const highScore = Math.max(state.highScore, Math.floor(state.depth));
+        const saved = updateSave({
+          highScore,
+          totalGems: loadSave().totalGems + state.gems,
+          runs: loadSave().runs + 1,
+        });
+        return { phase: 'gameover', paused: false, highScore, totalGems: saved.totalGems };
+      }),
 
     restart: () => set({ phase: 'menu', paused: false, menuTransition: 0 }),
 

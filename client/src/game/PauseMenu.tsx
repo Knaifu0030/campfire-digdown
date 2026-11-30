@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
-import { useAudio } from '../lib/stores/useAudio';
+import { useAudioSettings, setMusicVolume } from './audio';
+import MuteButton from './MuteButton';
 import { resetGameState } from './session';
 import {
   useControlsStore,
@@ -14,7 +15,8 @@ export default function PauseMenu() {
   const setPaused = useGameStore((s) => s.setPaused);
   const restart = useGameStore((s) => s.restart);
   const [view, setView] = useState<'main' | 'options'>('main');
-  const isMuted = useAudio((s) => s.isMuted);
+  const isMuted = useAudioSettings((s) => s.muted);
+  const musicVolume = useAudioSettings((s) => s.musicVolume);
   const bindings = useControlsStore((s) => s.bindings);
   const rebindingAction = useControlsStore((s) => s.rebindingAction);
   const setRebinding = useControlsStore((s) => s.setRebinding);
@@ -28,20 +30,12 @@ export default function PauseMenu() {
   useGamepadButton(1, handleResume, !rebindingAction);
 
   const handleExit = () => {
-    const audio = useAudio.getState();
-    if (audio.backgroundMusic) {
-      audio.backgroundMusic.pause();
-    }
     resetGameState();
     restart();
   };
 
   const adjustVolume = (delta: number) => {
-    const audio = useAudio.getState();
-    if (audio.backgroundMusic) {
-      const newVol = Math.max(0, Math.min(1, audio.backgroundMusic.volume + delta));
-      audio.backgroundMusic.volume = newVol;
-    }
+    setMusicVolume(Math.round((musicVolume + delta) * 10) / 10);
   };
 
   useEffect(() => {
@@ -70,9 +64,7 @@ export default function PauseMenu() {
     return () => window.removeEventListener('keydown', onKey);
   }, [rebindingAction]);
 
-  const currentVol = useAudio.getState().backgroundMusic
-    ? Math.round((useAudio.getState().backgroundMusic?.volume ?? 0.25) * 100)
-    : 25;
+  const currentVol = Math.round(musicVolume * 100);
 
   return (
     <div
@@ -140,6 +132,7 @@ export default function PauseMenu() {
               />
             </div>
 
+            <MuteButton />
             <PauseButton label="Options" onClick={() => setView('options')} />
             <PauseButton label="Exit to Menu" onClick={handleExit} danger />
           </div>

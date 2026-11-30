@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
 import { resetGameState } from './session';
-import { useAudio } from '../lib/stores/useAudio';
 import { useGamepadButton } from './useGamepadButton';
 
 const FONT = "'Pirata One', 'Inter', sans-serif";
@@ -11,6 +10,7 @@ export default function GameOverScreen() {
   const depth = useGameStore((s) => s.depth);
   const gems = useGameStore((s) => s.gems);
   const highScore = useGameStore((s) => s.highScore);
+  const totalGems = useGameStore((s) => s.totalGems);
   const restart = useGameStore((s) => s.restart);
   const restartedRef = useRef(false);
 
@@ -18,23 +18,6 @@ export default function GameOverScreen() {
     const t1 = setTimeout(() => setPhase('fadeIn'), 100);
     const t2 = setTimeout(() => setPhase('ready'), 700);
 
-    const audio = useAudio.getState();
-    if (audio.backgroundMusic) {
-      let vol = audio.backgroundMusic.volume;
-      const fadeInterval = setInterval(() => {
-        vol = Math.max(0, vol - 0.02);
-        if (audio.backgroundMusic) audio.backgroundMusic.volume = vol;
-        if (vol <= 0) {
-          audio.backgroundMusic?.pause();
-          clearInterval(fadeInterval);
-        }
-      }, 50);
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-        clearInterval(fadeInterval);
-      };
-    }
 
     return () => {
       clearTimeout(t1);
@@ -165,6 +148,10 @@ export default function GameOverScreen() {
             <StatBox label="DEPTH" value={`${Math.floor(depth)}m`} />
             <StatBox label="GEMS" value={`${gems}`} color="#ffd700" />
             <StatBox label="BEST" value={`${highScore}m`} />
+          </div>
+
+          <div style={{ marginTop: -18, marginBottom: 28, fontSize: 12, color: 'rgba(255,215,0,0.5)', letterSpacing: 2 }}>
+            GEM BANK {totalGems}
           </div>
 
           <button

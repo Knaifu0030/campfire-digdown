@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
 import { resetGameState } from './session';
-import { useAudio } from '../lib/stores/useAudio';
+import { startMusic } from './audio';
+import MuteButton from './MuteButton';
 import { useControlsStore, getKeyLabel } from './useControlsStore';
 import { useGamepadButton } from './useGamepadButton';
 
@@ -10,6 +11,7 @@ const FONT = "'Pirata One', 'Inter', sans-serif";
 export default function MenuScreen() {
   const [visible, setVisible] = useState(false);
   const highScore = useGameStore((s) => s.highScore);
+  const totalGems = useGameStore((s) => s.totalGems);
   const menuTransition = useGameStore((s) => s.menuTransition);
   const setMenuTransition = useGameStore((s) => s.setMenuTransition);
   const startedRef = useRef(false);
@@ -24,13 +26,7 @@ export default function MenuScreen() {
     startedRef.current = true;
     resetGameState();
 
-    const audio = useAudio.getState();
-    if (audio.isMuted) audio.toggleMute();
-    if (audio.backgroundMusic) {
-      audio.backgroundMusic.currentTime = 0;
-      audio.backgroundMusic.volume = 0.25;
-      audio.backgroundMusic.play().catch(() => {});
-    }
+    startMusic();
 
     setMenuTransition(1);
   }, [setMenuTransition]);
@@ -199,7 +195,14 @@ export default function MenuScreen() {
           </div>
         )}
 
+        {totalGems > 0 && (
+          <div style={{ fontSize: 13, color: 'rgba(255,215,0,0.5)', letterSpacing: 2 }}>
+            Gem bank: {totalGems}
+          </div>
+        )}
+
         <ControlHints />
+        <MuteButton />
       </div>
 
       <div

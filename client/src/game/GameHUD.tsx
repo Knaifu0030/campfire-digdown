@@ -1,5 +1,5 @@
 import { useGameStore } from './useGameStore';
-import { useAudio } from '../lib/stores/useAudio';
+import { useAudioSettings, toggleMuted } from './audio';
 import { GameEvent } from './constants';
 import { useControlsStore, getKeyLabel } from './useControlsStore';
 
@@ -7,8 +7,7 @@ const FONT = "'Pirata One', 'Inter', sans-serif";
 
 export default function GameHUD() {
   const depth = useGameStore((s) => s.depth);
-  const isMuted = useAudio((s) => s.isMuted);
-  const toggleMute = useAudio((s) => s.toggleMute);
+  const isMuted = useAudioSettings((s) => s.muted);
   const gems = useGameStore((s) => s.gems);
   const shieldActive = useGameStore((s) => s.shieldActive);
   const magnetActive = useGameStore((s) => s.magnetActive);
@@ -146,18 +145,7 @@ export default function GameHUD() {
           </span>
         </div>
         <button
-          onClick={() => {
-            const wasMuted = useAudio.getState().isMuted;
-            toggleMute();
-            const audio = useAudio.getState();
-            if (audio.backgroundMusic) {
-              if (!wasMuted) {
-                audio.backgroundMusic.pause();
-              } else {
-                audio.backgroundMusic.play().catch(() => {});
-              }
-            }
-          }}
+          onClick={toggleMuted}
           style={{
             background: 'rgba(0,0,0,0.45)',
             border: '1px solid rgba(255,255,255,0.08)',

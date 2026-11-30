@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sim, getCurrentRow } from './sim/simulation';
 import { useGameStore } from './useGameStore';
-import { useAudio } from '../lib/stores/useAudio';
+import { setMusicIntensity } from './audio';
 import {
   LANE_COUNT,
   BLOCK_SIZE,
@@ -43,12 +43,7 @@ export default function World() {
     const currentRow = getCurrentRow();
     const depth = currentRow;
 
-    const bgMusic = useAudio.getState().backgroundMusic;
-    if (bgMusic && !useAudio.getState().isMuted) {
-      const depthNorm = Math.min(depth / 800, 1);
-      bgMusic.volume = Math.max(0.05, 0.3 - depthNorm * 0.15);
-      bgMusic.playbackRate = Math.max(0.85, 1.0 - depthNorm * 0.15);
-    }
+    setMusicIntensity(Math.min(depth / 800, 1));
 
     const visMin = currentRow - 5;
     const visMax = currentRow + 30;
