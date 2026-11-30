@@ -6,7 +6,7 @@
  *   - a faint always-on speed streak that intensifies with fall speed.
  */
 import { useMemo, useRef, useEffect } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { sim } from '../../sim/simulation';
 import { useGameStore } from '../../useGameStore';

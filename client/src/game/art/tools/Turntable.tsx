@@ -1,6 +1,6 @@
 /** Dev-only close-up viewer: /?turntable=<skin>[&spin=0] renders one tool on a plain backdrop. */
 import { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { buildTool } from './toolModels';
 

@@ -1,5 +1,6 @@
 import { useRef, useMemo, useEffect } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useThree } from '@react-three/fiber';
+import { useFrame } from './perf';
 import * as THREE from 'three';
 import { LANE_COUNT, BLOCK_SIZE, getLaneX } from './constants';
 import { useGameStore } from './useGameStore';

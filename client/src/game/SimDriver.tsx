@@ -1,4 +1,4 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, perfAdd, perfNow } from './perf';
 import { useGameStore } from './useGameStore';
 import { pollInput } from './InputManager';
 import { advanceSim, finishRun, syncStoreFromSim } from './session';
@@ -12,8 +12,12 @@ export default function SimDriver() {
     const store = useGameStore.getState();
     if (store.phase !== 'playing' || store.paused) return;
 
+    let t0 = perfNow();
     const ended = advanceSim(delta, pollInput());
+    perfAdd('sim.advance(total)', t0);
+    t0 = perfNow();
     syncStoreFromSim();
+    perfAdd('store.sync', t0);
     if (ended) finishRun();
   }, -1);
 

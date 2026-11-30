@@ -1,4 +1,5 @@
-import { useFrame, useThree } from '@react-three/fiber';
+import { useThree } from '@react-three/fiber';
+import { useFrame } from './perf';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { sim } from './sim/simulation';

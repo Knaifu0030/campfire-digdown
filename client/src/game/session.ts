@@ -39,6 +39,7 @@ import { planRun, type RunConfig, type RunSummary } from './meta/progression';
 import { runResultFromSim, type RunMode, type RunResult } from './meta/runResult';
 import { beginReplayRecording, recordReplayInput, takeReplay } from './net/recorder';
 import { onRunFinished } from './net';
+import { PERF, callerName, instrumentStore, perfAdd, perfCount, perfNow } from './perf';
 
 /** Max frame time fed into the accumulator (same 0.05s clamp the game always used). */
 const MAX_FRAME_DELTA = 0.05;
@@ -47,9 +48,20 @@ const listeners = new Set<SimEventListener>();
 
 /** Subscribe to simulation events. Returns an unsubscribe function. */
 export function addSimEventListener(fn: SimEventListener): () => void {
-  listeners.add(fn);
+  if (PERF) {
+    // dev: time each listener under the name of the code that subscribed it
+    const name = 'event:' + callerName(/session\.ts/);
+    const inner = fn;
+    fn = (e) => {
+      const t0 = perfNow();
+      inner(e);
+      perfAdd(name, t0);
+    };
+  }
+  const l = fn;
+  listeners.add(l);
   return () => {
-    listeners.delete(fn);
+    listeners.delete(l);
   };
 }
 
@@ -138,7 +150,9 @@ export function advanceSim(frameDelta: number, input: SimInput): boolean {
   while (driver.accumulator >= FIXED_DT) {
     driver.accumulator -= FIXED_DT;
     recordReplayInput(sim.tick + 1, pending); // exactly the input this step gets (net/recorder)
+    const t0 = perfNow();
     stepSim(FIXED_DT, pending);
+    perfAdd('sim.step', t0);
     pending.moveLeft = false;
     pending.moveRight = false;
     pending.dash = false;
@@ -194,5 +208,7 @@ export function syncStoreFromSim() {
 
 // Dev-only debugging hook (stripped from production builds): drive the sim from the console / Playwright.
 if (import.meta.env.DEV && typeof window !== 'undefined') {
+  instrumentStore('game', useGameStore);
+  useGameStore.subscribe(() => perfCount('stateChange:game'));
   (window as unknown as { __dig: unknown }).__dig = { sim, resetGameState, startRun, finishRun, currentRunResult, useGameStore };
 }

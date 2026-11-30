@@ -1,4 +1,4 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from './perf';
 import { getCurrentRow } from './sim/simulation';
 import { useGameStore } from './useGameStore';
 import { setMusicIntensity } from './audio';

@@ -15,6 +15,7 @@ import PauseMenu from "./game/PauseMenu";
 import TouchControls from "./game/TouchControls";
 import Tutorial from "./game/ui/Tutorial";
 import { useNativeIntegration } from "./game/ui/native";
+import { PerfProfiler } from "./game/perf";
 
 function App() {
   const phase = useGameStore((s) => s.phase);
@@ -119,12 +120,12 @@ function App() {
           }}
         >
           <color attach="background" args={["#0a0806"]} />
-          <GameScene />
+          <PerfProfiler id="scene"><GameScene /></PerfProfiler>
         </Canvas>
 
         {phase === "menu" && <MenuScreen />}
-        {phase === "playing" && !paused && <GameHUD />}
-        {phase === "playing" && !paused && <TouchControls />}
+        {phase === "playing" && !paused && <PerfProfiler id="hud"><GameHUD /></PerfProfiler>}
+        {phase === "playing" && !paused && <PerfProfiler id="touch"><TouchControls /></PerfProfiler>}
         {phase === "playing" && <Tutorial />}
         {phase === "playing" && paused && <PauseMenu />}
         {phase === "gameover" && <GameOverScreen />}

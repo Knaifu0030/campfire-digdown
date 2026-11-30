@@ -45,7 +45,7 @@ const CSS = `
 .lb-col{display:none;text-align:right;color:${UI.inkDim};font-size:.9375rem}
 .lb-head .lb-col{font-size:.6875rem}
 .lb-you{display:inline-block;margin-left:.375rem;padding:0 .4rem;border-radius:.4rem;background:${UI.ember};color:#2a1405;font-size:.6875rem;font-weight:800;letter-spacing:.08em;vertical-align:.1em}
-.lb-pin{position:sticky;bottom:-.5rem;z-index:2;padding-top:.5rem;margin-top:.375rem;background:linear-gradient(0deg,#0d0906 74%,rgba(13,9,6,0))}
+.lb-pin{position:sticky;bottom:-1rem;z-index:2;padding:.5rem 0 1rem;margin:.375rem 0 -1rem;background:linear-gradient(0deg,#0d0906 74%,rgba(13,9,6,0))}
 @media (min-width:560px){
  .lb-head,.lb-row{grid-template-columns:3rem minmax(0,1fr) 7rem 5rem 5rem}
  .lb-sub{display:none}.lb-col{display:block}

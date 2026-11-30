@@ -1,6 +1,6 @@
 /** Surface diorama pieces: ground slabs with the shaft cut-away, rocks, grass, stump, lantern. */
 import { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { MeshBuilder } from '../tools/meshBuilder';
 import { mulberry32 } from './rng';

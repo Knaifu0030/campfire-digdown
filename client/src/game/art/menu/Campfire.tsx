@@ -1,6 +1,6 @@
 /** Low-poly campfire: stone ring, stacked logs, animated flame tongues, rising embers, flickering light. */
 import { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { MeshBuilder, ringXZ, type V3 } from '../tools/meshBuilder';
 import { mulberry32 } from './rng';

@@ -1,6 +1,6 @@
 /** Night sky: gradient dome, twinkling stars, low-poly moon and layered hill silhouettes. */
 import { useMemo } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { mulberry32 } from './rng';
 

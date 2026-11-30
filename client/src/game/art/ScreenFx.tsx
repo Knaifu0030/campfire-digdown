@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from '../perf';
 import * as THREE from 'three';
 import { flash, sweep } from '../fx';
 import { isReduceFlashes } from './motionPrefs';

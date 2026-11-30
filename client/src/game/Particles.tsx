@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useThree } from '@react-three/fiber';
+import { useFrame } from './perf';
 import * as THREE from 'three';
 import { BlockType } from './constants';
 import type { SimEvent } from './sim/events';

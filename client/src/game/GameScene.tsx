@@ -1,5 +1,5 @@
 import { Suspense, useRef, type ReactElement } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from './perf';
 import { EffectComposer, Bloom, Vignette, ChromaticAberration } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { getQuality } from './art/quality';
@@ -18,6 +18,7 @@ import SpeedLines from './art/SpeedLines';
 import Moments from './art/Moments';
 import TutorialMarker from './art/TutorialMarker';
 import { useGameStore } from './useGameStore';
+import { PERF, PerfFrameBounds } from './perf';
 
 /** Chromatic aberration only pulses while dashing (camFx.kick reaches 1 on a dash, 0.5 on speed bursts). */
 function useDashChroma(ref: React.MutableRefObject<{ offset: THREE.Vector2 } | null>) {
@@ -71,6 +72,7 @@ export default function GameScene() {
 
   return (
     <Suspense fallback={null}>
+      {PERF && <PerfFrameBounds />}
       <FeelDirector />
       <SimDriver />
       <FollowCamera />

@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame } from '../perf';
 import * as THREE from 'three';
 import { useGameStore } from '../useGameStore';
 import { addSimEventListener } from '../session';
