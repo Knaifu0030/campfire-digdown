@@ -49,6 +49,7 @@ const HUD_CSS = `
  .hud-chip .hud-t,.hud-pu .hud-t{display:inline}
  .hud-card{padding:7px 14px}.hud-chip{font-size:0.9375rem}
 }
+@media (min-width:1500px){.hud-col{zoom:1.3}}
 @keyframes hud-pop{0%{transform:scale(1.45)}100%{transform:scale(1)}}
 @keyframes hud-float{0%{opacity:0;transform:translateY(8px)}15%{opacity:1}100%{opacity:0;transform:translateY(-62px)}}
 @keyframes hud-blink{0%,100%{opacity:1}50%{opacity:.45}}

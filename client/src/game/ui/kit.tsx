@@ -64,7 +64,7 @@ const CSS = `
 .dd-btn--icon{min-width:48px;min-height:48px;padding:8px}
 .dd-btn--icon.dd-btn--sm{min-width:44px;min-height:44px}
 .dd-btn--block{width:100%}
-.dd-btn[aria-disabled="true"]{opacity:.55;cursor:not-allowed;background:rgba(0,0,0,.25);border-color:rgba(255,214,150,.15);color:${UI.inkDim};transform:none;box-shadow:none}
+.dd-btn[aria-disabled="true"]{opacity:.78;cursor:not-allowed;background:rgba(0,0,0,.25);border-color:rgba(255,214,150,.15);color:${UI.inkDim};transform:none;box-shadow:none}
 .dd-btn[aria-disabled="true"]:active,.dd-btn[aria-disabled="true"]:hover{background:rgba(0,0,0,.25);transform:none}
 .dd-btn--busy{opacity:.6}
 .dd-btn .dd-num{font-size:.8em;letter-spacing:.02em}
