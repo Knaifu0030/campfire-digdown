@@ -15,7 +15,7 @@
  * They are copied to `state.modifiers` (identity when omitted, which is
  * bit-identical to the unmodified game). The sim applies: powerup duration
  * bonuses, dash cooldown reduction, combo window bonus, a head-start shield
- * and revives. `powerupWeightMult` is pushed into the world generator
+ * (HEAD_START_SHIELD_DURATION, not the pickup duration) and revives. `powerupWeightMult` is pushed into the world generator
  * (WorldGenerator.powerupMult) before every generation pass;
  * `gemValueMult` is applied by the meta layer when banking.
  *
@@ -47,6 +47,8 @@ import {
   MAGNET_DURATION,
   SPEED_BURST_DURATION,
   SPEED_BURST_MULT,
+  SPEED_TUNNEL_MULT,
+  HEAD_START_SHIELD_DURATION,
   MAGNET_RANGE,
   GAP_BOOST_PER_ROW,
   GAP_BOOST_MAX,
@@ -64,6 +66,7 @@ import {
   COMBO_WINDOW,
   COMBO_MULT_STEP,
   COMBO_MAX_STACK,
+  COMBO_NEAR_MISS_TOPUP,
   NEAR_MISS_WINDOW,
   EVENT_WARNING_TIME,
   SCORE_DEPTH_ROW,
@@ -314,8 +317,9 @@ export function resetSim(seed: number | string, state: SimState = sim, options?:
   state.generatedUpToRow = -1;
   state.events.length = 0;
 
-  // Head start: begins the run with a shield (no pickup event; the HUD reads the timer).
-  if (state.modifiers.startShield) state.powerups.shield = powerupDuration(state, 'shield');
+  // Head start: begins the run with a long shield (HEAD_START_SHIELD_DURATION, distinct from the
+  // pickup duration so it outlasts the hazard-free opening; no pickup event, the HUD reads the timer).
+  if (state.modifiers.startShield) state.powerups.shield = HEAD_START_SHIELD_DURATION;
 
   if (options?.pregenerate !== false) generateAhead(state, 0);
 }
@@ -388,7 +392,9 @@ function computeSpeed(state: SimState): number {
   const ev = state.worldEvent.active;
   let speed = BASE_SPEED + (-p.y / 100) * SPEED_INCREASE_RATE;
   speed = Math.min(speed, MAX_SPEED);
-  if (state.powerups.speedBurst > 0 || ev === GameEvent.SPEED_TUNNEL) speed *= SPEED_BURST_MULT;
+  // Speed burst (powerup) and speed tunnel (event) do not stack: the larger multiplier applies.
+  if (state.powerups.speedBurst > 0) speed *= SPEED_BURST_MULT;
+  else if (ev === GameEvent.SPEED_TUNNEL) speed *= SPEED_TUNNEL_MULT;
   if (ev === GameEvent.LOW_GRAVITY) speed *= 0.5;
   if (state.powerups.drill > 0) speed *= DRILL_SPEED_MULT;
   if (p.dashActive) speed *= DASH_SPEED_MULT;
@@ -490,6 +496,7 @@ function stepPlayer(state: SimState, dt: number, input: SimInput): boolean {
 // Score / combo
 // ---------------------------------------------------------------------------
 
+/** Score multiplier for a combo count: 1 + min(combo, COMBO_MAX_STACK) * COMBO_MULT_STEP (x5 at 100), 2 decimals. */
 export function comboMultiplier(combo: number): number {
   return Math.round((1 + Math.min(combo, COMBO_MAX_STACK) * COMBO_MULT_STEP) * 100) / 100;
 }
@@ -501,10 +508,15 @@ function awardScore(state: SimState, base: number, reason: ScoreReason, lane: nu
   emit(state, { type: 'scoreAwarded', points, reason, lane, row });
 }
 
-/** Count one combo-worthy action and restart the combo window. */
-function bumpCombo(state: SimState): void {
+/**
+ * Count one combo-worthy action and restart the combo window. A near miss
+ * (`nearMiss`) still adds +1 but only tops the timer up to at most
+ * COMBO_NEAR_MISS_TOPUP seconds (never shortens it).
+ */
+function bumpCombo(state: SimState, nearMiss = false): void {
   state.combo++;
-  state.comboTimer = effectiveComboWindow(state);
+  if (!nearMiss) state.comboTimer = effectiveComboWindow(state);
+  else state.comboTimer = Math.max(state.comboTimer, Math.min(COMBO_NEAR_MISS_TOPUP, effectiveComboWindow(state)));
   if (state.combo > state.bestCombo) state.bestCombo = state.combo;
   emit(state, { type: 'comboChanged', combo: state.combo, multiplier: comboMultiplier(state.combo) });
 }
@@ -669,7 +681,7 @@ function checkNearMiss(state: SimState, lane: number, row: number): void {
   state.stats.nearMisses++;
   emit(state, { type: 'nearMiss', lane, row });
   awardScore(state, SCORE_NEAR_MISS, 'nearMiss', lane, row);
-  bumpCombo(state);
+  bumpCombo(state, true);
 }
 
 /** Apply the effect of the player entering (lane,row). Returns false on death. */

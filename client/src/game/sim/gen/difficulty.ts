@@ -9,7 +9,15 @@ import {
   GEN_REACTION_TIME,
   GEN_SPEED_MARGIN,
   GEN_LAVA_MIN_ROW,
+  GEN_DASH_MIN_SPACING,
+  DASH_DURATION,
+  DASH_COOLDOWN,
+  DASH_SPEED_MULT,
+  SPEED_EVENT_MAX_MULT,
+  GEN_LATE_START_ROW,
+  GEN_LATE_RAMP_ROWS,
 } from '../../constants';
+import { detExp } from '../detMath';
 
 /** Row where the scripted tutorial ends and difficulty starts rising. */
 export const TUTORIAL_END_ROW = INITIAL_EMPTY_ROWS + GEN_TUTORIAL_ROWS;
@@ -20,7 +28,13 @@ export const TUTORIAL_END_ROW = INITIAL_EMPTY_ROWS + GEN_TUTORIAL_ROWS;
  */
 export function difficulty(row: number): number {
   const x = row - TUTORIAL_END_ROW;
-  return x <= 0 ? 0 : 1 - Math.exp(-x / GEN_DIFFICULTY_SCALE);
+  return x <= 0 ? 0 : 1 - detExp(-x / GEN_DIFFICULTY_SCALE);
+}
+
+/** Late-game ramp: 0 down to GEN_LATE_START_ROW, rising linearly to 1 over GEN_LATE_RAMP_ROWS rows. */
+export function lateRamp(row: number): number {
+  if (row <= GEN_LATE_START_ROW) return 0;
+  return Math.min(1, (row - GEN_LATE_START_ROW) / GEN_LATE_RAMP_ROWS);
 }
 
 /** 0 above the lava layer, ramping to 1 over the 300 rows below it. */
@@ -45,3 +59,30 @@ export function minShiftGap(row: number): number {
 
 /** Largest value minShiftGap can ever return (used to size solver state). */
 export const MAX_SHIFT_GAP = Math.max(1, Math.ceil((MAX_SPEED / ROW_SPACING) * GEN_SPEED_MARGIN * GEN_REACTION_TIME));
+
+/**
+ * Rows the player falls between pressing dash for one forced-dash wall and
+ * being able to press it again for the next, per row/s of fall speed: the
+ * whole cooldown elapses between the two presses, DASH_DURATION of it at dash
+ * speed (the tail of dash 1 after wall 1 plus the lead of dash 2 before wall 2
+ * add up to one full dash) and the rest at normal speed. Independent of how
+ * early the player presses, as long as the lead is shorter than the dash.
+ */
+export const DASH_PAIR_ROWS_PER_SPEED = DASH_DURATION * DASH_SPEED_MULT + (DASH_COOLDOWN - DASH_DURATION);
+
+/**
+ * Minimum rows between two forced-dash rows on the safe path, the second one
+ * at `row`: both must be dashable back to back even during the fastest speed
+ * event (SPEED_EVENT_MAX_MULT) with the generator's fall-speed margin (gap
+ * boost etc., inside speedRowsPerSec). Never below GEN_DASH_MIN_SPACING.
+ * Non-decreasing in `row`.
+ */
+export function minDashSpacing(row: number): number {
+  return Math.max(GEN_DASH_MIN_SPACING, Math.ceil(DASH_PAIR_ROWS_PER_SPEED * speedRowsPerSec(row) * SPEED_EVENT_MAX_MULT));
+}
+
+/** Largest value minDashSpacing can ever return (used to size solver state). */
+export const MAX_DASH_SPACING = Math.max(
+  GEN_DASH_MIN_SPACING,
+  Math.ceil(DASH_PAIR_ROWS_PER_SPEED * (MAX_SPEED / ROW_SPACING) * GEN_SPEED_MARGIN * SPEED_EVENT_MAX_MULT),
+);

@@ -158,6 +158,59 @@ describe('net client', () => {
     expect(lb).toMatchObject({ ok: false, error: { code: 'network' } });
   });
 
+  it('assisted runs (assist slow mode) are never queued or submitted', async () => {
+    const data = mockStorage({ 'digdown.net.name': 'Me' });
+    const calls = mockFetch(() => ({ status: 200, body: okResponse(1) }));
+    const net = await import('..');
+    net.onRunFinished(replay(1), { score: 1, depth: 5 }, { assist: true });
+    await net.flushPending();
+    expect(calls).toHaveLength(0);
+    expect(data.has(net.PENDING_KEY)).toBe(false);
+    expect(net.useNetStore.getState()).toMatchObject({ status: 'assist-run', pendingCount: 0 });
+    // The next normal run submits as usual.
+    net.onRunFinished(replay(2), { score: 1, depth: 5 }, { assist: false });
+    await net.flushPending();
+    expect(calls).toHaveLength(1);
+    expect(net.useNetStore.getState()).toMatchObject({ status: 'submitted' });
+  });
+
+  it('native app without an API base stays quiet: no fetches, status disabled', async () => {
+    mockStorage({ 'digdown.net.name': 'Me' });
+    vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => true } });
+    const calls = mockFetch(() => ({ status: 200, body: okResponse(1) }));
+    const net = await import('..');
+    expect(net.isNetEnabled()).toBe(false);
+    net.onRunFinished(replay(1), { score: 1, depth: 5 });
+    await net.flushPending();
+    const lb = await net.fetchLeaderboard({ board: 'all-time' });
+    const sub = await net.submitRun(replay(1));
+    expect(calls).toHaveLength(0);
+    expect(lb).toMatchObject({ ok: false, error: { code: 'disabled' } });
+    expect(sub).toMatchObject({ ok: false, error: { code: 'disabled' } });
+    expect(net.useNetStore.getState()).toMatchObject({ status: 'disabled' });
+    // setApiBase still works (e.g. configured at runtime).
+    net.setApiBase('https://api.example.test/');
+    expect(net.isNetEnabled()).toBe(true);
+    await net.fetchLeaderboard({ board: 'all-time' });
+    expect(calls[0].url.startsWith('https://api.example.test/api/leaderboard?')).toBe(true);
+  });
+
+  it('defaults the API base to VITE_API_BASE (native/config.ts API_BASE)', async () => {
+    mockStorage();
+    vi.stubEnv('VITE_API_BASE', 'https://digdown.example.test/');
+    vi.stubGlobal('window', { Capacitor: { isNativePlatform: () => true } });
+    const calls = mockFetch(() => ({ status: 200, body: { board: 'all-time', date: null, total: 0, limit: 10, offset: 0, entries: [], me: null } }));
+    try {
+      const net = await import('..');
+      expect(net.getApiBase()).toBe('https://digdown.example.test');
+      expect(net.isNetEnabled()).toBe(true);
+      await net.fetchLeaderboard({ board: 'all-time' });
+      expect(calls[0].url.startsWith('https://digdown.example.test/api/leaderboard?')).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('fetchLeaderboard builds the query with the local player id', async () => {
     mockStorage();
     const calls = mockFetch(() => ({ status: 200, body: { board: 'daily', date: '2026-11-30', total: 0, limit: 10, offset: 0, entries: [], me: null } }));

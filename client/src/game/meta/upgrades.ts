@@ -15,8 +15,8 @@
  *   totalUpgradeCost(): number                    gems needed for the whole tree
  *   sanitiseUpgradeLevels(raw): UpgradeLevels     used by save.ts
  *
- * Costs: cost(level) = round5(base * growth^level). The cheapest first level
- * (80 gems) is reachable after ~2 average runs; the full tree is ~15k gems.
+ * Costs: cost(level) = round5(base * UPGRADE_COST_SCALE * growth^level); Second
+ * Wind is a flat 8000. See UPGRADE_COST_SCALE for the targets.
  */
 import type { SaveData } from '../save';
 import { makeModifiers, type RunModifiers } from '../sim/modifiers';
@@ -84,16 +84,24 @@ const secs = (sign: string) => (t: number) => `${sign}${Math.abs(t).toFixed(Math
 const pct = (f: number) => `+${Math.round(f * 100)}%`;
 const onOff = (v: number) => (v > 0 ? 'On' : 'Off');
 
+/**
+ * Economy scale applied to every upgrade's base cost (except Second Wind, priced
+ * on its own). Tuned with `npm run balance` (economy replay): first upgrade after
+ * ~2-3 average runs, whole tree in ~6-10 h of play.
+ */
+export const UPGRADE_COST_SCALE = 3;
+const sc = (base: number) => base * UPGRADE_COST_SCALE;
+
 export const UPGRADES: Readonly<Record<UpgradeId, UpgradeDef>> = {
-  magnetDuration: def('magnetDuration', 'Strong Magnet', 'Magnet lasts 1.5s longer per level.', 5, 80, 1.6, 1.5, secs('+')),
-  shieldDuration: def('shieldDuration', 'Sturdy Shield', 'Shield lasts 3s longer per level.', 5, 100, 1.6, 3, secs('+')),
-  drillDuration: def('drillDuration', 'Long Drill', 'Drill lasts 0.5s longer per level.', 4, 120, 1.7, 0.5, secs('+')),
-  dashCooldown: def('dashCooldown', 'Quick Dash', 'Dash recharges 0.05s faster per level.', 4, 150, 1.8, 0.05, secs('-')),
-  comboWindow: def('comboWindow', 'Combo Keeper', 'Combo window is 0.25s longer per level.', 4, 120, 1.7, 0.25, secs('+')),
-  gemValue: def('gemValue', 'Gem Polish', 'Bank 10% more gems at the end of each run per level.', 5, 200, 1.75, 0.1, pct),
-  luckyDig: def('luckyDig', 'Lucky Dig', 'Powerups appear 10% more often per level.', 3, 150, 2, 0.1, pct),
-  headStart: def('headStart', 'Head Start', 'Start every run with a shield.', 1, 400, 1, 1, onOff),
-  revive: def('revive', 'Second Wind', 'Once per run, survive a fatal hit and blast a way through.', 1, 2500, 1, 1, onOff),
+  magnetDuration: def('magnetDuration', 'Strong Magnet', 'Magnet lasts 1.5s longer per level.', 5, sc(80), 1.6, 1.5, secs('+')),
+  shieldDuration: def('shieldDuration', 'Sturdy Shield', 'Shield lasts 3s longer per level.', 5, sc(100), 1.6, 3, secs('+')),
+  drillDuration: def('drillDuration', 'Long Drill', 'Drill lasts 0.5s longer per level.', 4, sc(120), 1.7, 0.5, secs('+')),
+  dashCooldown: def('dashCooldown', 'Quick Dash', 'Dash recharges 0.05s faster per level.', 4, sc(150), 1.8, 0.05, secs('-')),
+  comboWindow: def('comboWindow', 'Combo Keeper', 'Combo window is 0.25s longer per level.', 4, sc(120), 1.7, 0.25, secs('+')),
+  gemValue: def('gemValue', 'Gem Polish', 'Bank 10% more gems at the end of each run per level.', 5, sc(200), 1.75, 0.1, pct),
+  luckyDig: def('luckyDig', 'Lucky Dig', 'Powerups appear 10% more often per level.', 3, sc(150), 2, 0.1, pct),
+  headStart: def('headStart', 'Head Start', 'Start every run with a 90s shield.', 1, sc(400), 1, 1, onOff),
+  revive: def('revive', 'Second Wind', 'Once per run, survive a fatal hit and blast a way through.', 1, 8000, 1, 1, onOff),
 };
 
 export function isUpgradeId(id: unknown): id is UpgradeId {

@@ -9,8 +9,28 @@
  *   setTimeScale(scale, rate)     ease to `scale` and stay there until changed / reset
  *
  * stepTimeScale(rawDelta) is called once per rendered frame by <FeelDirector/>.
+ *
+ * Assist slow mode (settings.assistSlowMode) multiplies the BASE scale by
+ * ASSIST_TIME_SCALE; hit-stop and slow-mo compose on top. The sim and its
+ * replay are unchanged (it is only stepped slower in wall-clock time), so
+ * session.ts marks such runs as assisted and they are not submitted to the
+ * leaderboards (net store status 'assist-run').
  */
 import { isReducedMotion } from './art/motionPrefs';
+import { useSettings } from './ui/settingsStore';
+
+/** Base time scale while assist slow mode is on. */
+export const ASSIST_TIME_SCALE = 0.8;
+
+/** True while the assist slow-mode setting is on. */
+export function isAssistSlowMode(): boolean {
+  return useSettings.getState().assistSlowMode === true;
+}
+
+/** Base scale before hit-stop / slow-mo: ASSIST_TIME_SCALE with assist slow mode, else 1. */
+export function getBaseTimeScale(): number {
+  return isAssistSlowMode() ? ASSIST_TIME_SCALE : 1;
+}
 
 const st = { scale: 1, target: 1, rate: 12, hold: 0, hitStop: 0 };
 
@@ -54,9 +74,9 @@ export function stepTimeScale(rawDelta: number): void {
   if (Math.abs(st.target - st.scale) < 0.002) st.scale = st.target;
 }
 
-/** Current multiplier applied to the frame delta (0 during a hit-stop). */
+/** Current multiplier applied to the frame delta (0 during a hit-stop), including the assist base scale. */
 export function getTimeScale(): number {
-  return st.hitStop > 0 ? 0 : st.scale;
+  return st.hitStop > 0 ? 0 : st.scale * getBaseTimeScale();
 }
 
 /** Scaled, clamped frame delta for view code. */

@@ -13,6 +13,7 @@
  *       into a RunResult and hands it to store.finishRun (banking, bests, missions, unlocks,
  *       lifetime stats, one save write, lastRunSummary). Safe to call twice.
  *   currentRunResult()  live RunResult of the run in progress (for in-run mission progress).
+ *   isRunAssisted()  assist slow mode was on during this run (not submitted to leaderboards).
  *   resetGameState(seed?)  legacy: startRun({ mode: 'normal', seed }).
  */
 import {
@@ -28,7 +29,7 @@ import {
 import { effectiveComboWindow, effectiveDashCooldown } from './sim/simulation';
 import { randomSeed } from './sim/rng';
 import { resetFx } from './fx';
-import { getTimeScale } from './timeScale';
+import { getTimeScale, isAssistSlowMode } from './timeScale';
 
 /** View-driver time feel (the sim keeps its fixed step; only the frame delta fed to the accumulator is scaled). */
 export { requestHitStop, setTimeScale, slowMo } from './timeScale';
@@ -61,6 +62,8 @@ function dispatch(events: readonly SimEvent[]) {
 
 const driver = {
   accumulator: 0,
+  /** True once assist slow mode was on at any point of the current run (such runs skip the leaderboards). */
+  assisted: false,
   /** Input edges latched between steps so presses on frames without a step are not lost. */
   pending: { moveLeft: false, moveRight: false, dash: false } as SimInput,
 };
@@ -86,6 +89,7 @@ export function startRun(opts: StartRunOptions | RunMode = 'normal'): RunConfig 
   beginReplayRecording(sim, config.mode, config.dailyDate); // leaderboard replay (net/)
   resetFx();
   driver.accumulator = 0;
+  driver.assisted = isAssistSlowMode();
   driver.pending.moveLeft = false;
   driver.pending.moveRight = false;
   driver.pending.dash = false;
@@ -108,8 +112,14 @@ export function currentRunResult(): RunResult {
 export function finishRun(): RunSummary | null {
   const summary = useGameStore.getState().finishRun(currentRunResult());
   // Leaderboard: queue the replay (auto-submitted when a player name is set). Never throws.
-  if (summary) onRunFinished(takeReplay(sim), { score: summary.score, depth: summary.depth });
+  // Runs played (even partly) with assist slow mode are not submitted (net status 'assist-run').
+  if (summary) onRunFinished(takeReplay(sim), { score: summary.score, depth: summary.depth }, { assist: driver.assisted });
   return summary;
+}
+
+/** True if assist slow mode was on at any point of the current (or just finished) run. */
+export function isRunAssisted(): boolean {
+  return driver.assisted;
 }
 
 /**
@@ -123,6 +133,7 @@ export function advanceSim(frameDelta: number, input: SimInput): boolean {
   pending.moveRight ||= input.moveRight;
   pending.dash ||= input.dash;
 
+  if (!driver.assisted && isAssistSlowMode() && !sim.gameOver) driver.assisted = true;
   driver.accumulator += Math.min(frameDelta, MAX_FRAME_DELTA) * getTimeScale();
   while (driver.accumulator >= FIXED_DT) {
     driver.accumulator -= FIXED_DT;

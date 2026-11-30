@@ -11,8 +11,10 @@
  *   fetchLeaderboard({ board, date?, limit?, offset?, player? })
  *                                        -> ApiResult<LeaderboardResponse>, includes `me` for the local player
  *   flushPending()                       retry queued runs (also runs automatically ~1.5 s after launch)
- *   onRunFinished(replay, claimed)       called by session.finishRun(): queue the run and auto-submit if a
- *                                        name is set (else status 'needs-name')
+ *   onRunFinished(replay, claimed, opts) called by session.finishRun(): queue the run and auto-submit if a
+ *                                        name is set (else status 'needs-name'); assisted runs (opts.assist)
+ *                                        are skipped with status 'assist-run'; without an API (native app
+ *                                        built without VITE_API_BASE) status 'disabled' and nothing is sent
  *
  * Failure tolerance: nothing here throws or blocks the game. Runs that could not
  * be sent (network down, server busy, 5xx) stay in localStorage (newest
@@ -22,14 +24,14 @@
 import type { LeaderboardResponse, ScoreSubmissionResponse } from '@shared/api';
 import { checkPlayerName, PLAYER_NAME_MAX, type NameCheck } from '@shared/playerName';
 import { encodeReplay, type Replay } from './replay';
-import { getLeaderboard, isRetryable, postScore, type ApiResult, type LeaderboardQuery, type NetError } from './api';
+import { getLeaderboard, isNetEnabled, isRetryable, postScore, type ApiResult, type LeaderboardQuery, type NetError } from './api';
 import { getPlayerId, getPlayerName, savePlayerName } from './identity';
 import { useNetStore, type LastSubmission } from './useNetStore';
 
 export { useNetStore, getPlayerId, getPlayerName, checkPlayerName, PLAYER_NAME_MAX };
 export type { NetStatus, LastSubmission, NetStoreState } from './useNetStore';
 export type { ApiResult, NetError, LeaderboardQuery } from './api';
-export { setApiBase } from './api';
+export { setApiBase, getApiBase, isNetEnabled } from './api';
 export type { Replay } from './replay';
 export type { Board, LeaderboardEntry, LeaderboardResponse, PlayerEntry, ScoreSubmissionResponse } from '@shared/api';
 
@@ -103,6 +105,10 @@ export async function submitRun(
   } catch (e) {
     return { ok: false, error: { code: 'replay_invalid', message: (e as Error).message, status: 0 } };
   }
+  if (!isNetEnabled()) {
+    useNetStore.setState({ status: 'disabled' });
+    return { ok: false, error: { code: 'disabled', message: 'online leaderboards are not configured in this build', status: 0 } };
+  }
   const n = name ?? getPlayerName();
   if (!n) return { ok: false, error: { code: 'no_name', message: 'set a player name first', status: 0 } };
   useNetStore.setState({ status: 'submitting' });
@@ -127,6 +133,10 @@ export function flushPending(): Promise<void> {
     try {
       let list = readPending();
       useNetStore.setState({ pendingCount: list.length, playerName: getPlayerName() });
+      if (!isNetEnabled()) {
+        useNetStore.setState({ status: 'disabled' });
+        return;
+      }
       if (list.length === 0) return;
       const name = getPlayerName();
       if (!name) {
@@ -170,9 +180,23 @@ export function setPlayerName(raw: string): NameCheck {
   return c;
 }
 
+export interface RunFinishedOptions {
+  /** The run was played with assist slow mode: it is never submitted (status 'assist-run'). */
+  assist?: boolean;
+}
+
 /** Called once per finished run by session.finishRun(). `replay` is null for runs that cannot be verified. */
-export function onRunFinished(replay: Replay | null, claimed?: { score: number; depth: number }): void {
+export function onRunFinished(replay: Replay | null, claimed?: { score: number; depth: number }, opts?: RunFinishedOptions): void {
   try {
+    if (opts?.assist) {
+      // Same replay, easier run (slower wall clock): keep it off the leaderboards.
+      useNetStore.setState({ status: 'assist-run', lastSubmission: null, lastError: null });
+      return;
+    }
+    if (!isNetEnabled()) {
+      useNetStore.setState({ status: 'disabled', lastSubmission: null, lastError: null });
+      return;
+    }
     if (!replay) return;
     let encoded: string;
     try {

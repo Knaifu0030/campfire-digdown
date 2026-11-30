@@ -91,3 +91,43 @@ export function getBiomeBlend(depth: number, out: BiomeBlend = shared): BiomeBle
 export function pickBiome(b: BiomeBlend, r: number): number {
   return r < b.t ? b.to : b.from;
 }
+
+export interface LayerColors {
+  background: [number, number, number];
+  fog: [number, number, number];
+  fogNear: number;
+  fogFar: number;
+  ambient: [number, number, number];
+  ambientIntensity: number;
+  directional: [number, number, number];
+  softBlock: [number, number, number];
+  hardBlock: [number, number, number];
+  wallColor: [number, number, number];
+  emissive: [number, number, number];
+  emissiveIntensity: number;
+}
+
+const rgb = (c: { r: number; g: number; b: number }): [number, number, number] => [c.r, c.g, c.b];
+
+/**
+ * Palette-driven layer colours (linear RGB) for a depth, derived from the biome
+ * blend. Allocates; use getBiomeBlend() directly in per-frame code.
+ * (Moved here from constants.ts so the pure sim never imports three.js.)
+ */
+export function getLayerColors(depth: number): LayerColors {
+  const b = getBiomeBlend(depth);
+  return {
+    background: rgb(b.background),
+    fog: rgb(b.fog),
+    fogNear: b.fogNear,
+    fogFar: b.fogFar,
+    ambient: rgb(b.ambient),
+    ambientIntensity: b.ambientIntensity,
+    directional: rgb(b.key),
+    softBlock: rgb(b.soft),
+    hardBlock: rgb(b.hard),
+    wallColor: rgb(b.wall),
+    emissive: rgb(b.accent),
+    emissiveIntensity: 0,
+  };
+}

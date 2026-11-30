@@ -17,7 +17,7 @@ import { BIOME_COLORS, createBiomeBlend, getBiomeBlend } from './art/biome';
 import { OBJECT, UI } from './art/palette';
 import { hash3, hashByte } from './art/rng';
 import { getQuality } from './art/quality';
-import { isReducedMotion } from './art/motionPrefs';
+import { isReducedMotion, isReduceFlashes } from './art/motionPrefs';
 import type { PowerupKind } from './sim/events';
 
 // ---------------------------------------------------------------- pool
@@ -174,9 +174,9 @@ export function emitRing(x: number, y: number, z: number, size: number, end: num
   if (i >= 0) rings.aux[i] = end;
 }
 
-/** Soft additive flash sprite (skipped under reduced motion). */
+/** Soft additive flash sprite (skipped under reduced motion or reduce flashes). */
 export function emitFlash(x: number, y: number, z: number, size: number, grow: number, c: readonly [number, number, number], life = 0.3) {
-  if (isReducedMotion()) return;
+  if (isReducedMotion() || isReduceFlashes()) return;
   const i = put(flashes, M_FLASH, x, y, z, 0, 0, 0, life, size, c[0], c[1], c[2]);
   if (i >= 0) flashes.aux[i] = grow;
 }

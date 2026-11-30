@@ -8,7 +8,7 @@ import {
 import { playGoldenRun } from './golden.fixture';
 import {
   BlockType, LANE_COUNT, DASH_COOLDOWN, DASH_DURATION, COMBO_WINDOW, SHIELD_DURATION, MAGNET_DURATION,
-  DRILL_DURATION, SPEED_BURST_DURATION, LAVA_HEAT_PER_TOUCH,
+  DRILL_DURATION, SPEED_BURST_DURATION, LAVA_HEAT_PER_TOUCH, HEAD_START_SHIELD_DURATION,
 } from '../../constants';
 
 const NO_INPUT: SimInput = { moveLeft: false, moveRight: false, dash: false };
@@ -41,17 +41,20 @@ function runPast(s: SimState, row: number, max = 20000): SimEvent[] {
 const of = <T extends SimEvent['type']>(evs: SimEvent[], type: T) =>
   evs.filter((e) => e.type === type) as Extract<SimEvent, { type: T }>[];
 
-/** Recorded with the simulation before run modifiers existed (see golden.fixture.ts). */
+/**
+ * Recorded with the current rules (combo x0.04/step, near-miss top-up, speed multipliers) from the
+ * fixed golden fixture (rows streamed ahead of the player; see golden.fixture.ts).
+ */
 const GOLDEN: Record<number, string> = {
-  1: '895/8000/3515153412/1660780380',
-  2: '891/8000/1628400651/2066894805',
-  3: '861/8000/2303341838/541952920',
-  4: '903/8000/3917054641/3823422665',
-  5: '891/8000/3810749870/2172527374',
+  1: '87/752/2865938640/293260134',
+  2: '407/3922/383262870/1023349188',
+  3: '64/694/934742634/3606011963',
+  4: '31/348/1341687929/567220314',
+  5: '225/1988/3880260446/4046487445',
 };
 
 describe('identity modifiers', () => {
-  it.each(Object.keys(GOLDEN).map(Number))('default options reproduce the pre-modifier recorded run %i bit-identically', (seed) => {
+  it.each(Object.keys(GOLDEN).map(Number))('default options reproduce the recorded golden run %i bit-identically', (seed) => {
     expect(playGoldenRun(seed)).toBe(GOLDEN[seed]);
   });
 
@@ -142,9 +145,12 @@ describe('modifiers change behaviour', () => {
     expect(longer - base).toBeCloseTo(0.5, 1);
   });
 
-  it('head start begins the run with a (bonus-extended) shield that absorbs a hard block', () => {
+  it('head start begins the run with a long HEAD_START_SHIELD_DURATION shield that absorbs a hard block', () => {
     const s = blankSim({ startShield: true, shieldDurationBonus: 6 });
-    expect(s.powerups.shield).toBe(SHIELD_DURATION + 6);
+    expect(s.powerups.shield).toBe(HEAD_START_SHIELD_DURATION);
+    expect(HEAD_START_SHIELD_DURATION).toBeGreaterThan(SHIELD_DURATION + 6);
+    // Normal pickups still use the pickup duration (+ bonus).
+    expect(powerupDuration(s, 'shield')).toBe(SHIELD_DURATION + 6);
     s.grid.setRow(3, rowOf(B.HARD, s.player.lane));
     const evs = runPast(s, 3);
     expect(s.player.alive).toBe(true);

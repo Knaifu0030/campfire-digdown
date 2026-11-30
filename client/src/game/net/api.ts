@@ -11,7 +11,10 @@ import type {
   ScoreSubmissionResponse,
 } from '@shared/api';
 
-export type ClientErrorCode = ApiErrorCode | 'network' | 'no_name';
+import { API_BASE, isNativeApp } from '../native/config';
+
+/** 'disabled': no leaderboard server configured (native build without VITE_API_BASE); nothing was sent. */
+export type ClientErrorCode = ApiErrorCode | 'network' | 'no_name' | 'disabled';
 
 export interface NetError {
   code: ClientErrorCode;
@@ -24,13 +27,36 @@ export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: NetError 
 
 const TIMEOUT_MS = 10_000;
 
-/** API base URL ('' = same origin). Overridable for tests. */
-let apiBase = '';
+/**
+ * API base URL ('' = same origin). Defaults to API_BASE (VITE_API_BASE at build
+ * time, '' on the web). Overridable with setApiBase (tests, debugging).
+ */
+let apiBase = API_BASE;
+let apiBaseSet = false;
 export function setApiBase(base: string) {
   apiBase = base.replace(/\/+$/, '');
+  apiBaseSet = true;
 }
 
+export function getApiBase(): string {
+  return apiBase;
+}
+
+/**
+ * Whether there is a leaderboard server to talk to: an explicit base URL, or
+ * the page's own origin on the web. Inside the native app (origin
+ * https://localhost) without a configured base there is none: the net layer
+ * stays quiet (status 'disabled', no fetches).
+ */
+export function isNetEnabled(): boolean {
+  if (apiBase !== '' || apiBaseSet) return true;
+  return !isNativeApp();
+}
+
+const DISABLED: NetError = { code: 'disabled', message: 'online leaderboards are not configured in this build', status: 0 };
+
 async function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
+  if (!isNetEnabled()) return { ok: false, error: DISABLED };
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), TIMEOUT_MS) : null;
   try {

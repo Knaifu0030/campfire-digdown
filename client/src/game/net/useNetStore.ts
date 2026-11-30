@@ -8,6 +8,8 @@
  *     'submitted'   the last run was verified and stored (see lastSubmission)
  *     'queued'      the server was unreachable/busy; runs wait in localStorage (pendingCount) and are retried
  *     'error'       the server rejected the last run (see lastError; not retried)
+ *     'assist-run'  the last run was played with assist slow mode and was not submitted
+ *     'disabled'    no leaderboard server is configured (native build without VITE_API_BASE): offline only
  *   lastSubmission  the server's verdict on the most recent accepted run
  *   lastError       the most recent final error
  */
@@ -15,7 +17,7 @@ import { create } from 'zustand';
 import type { Board, LeaderboardEntry, ScoreSubmissionResponse } from '@shared/api';
 import type { NetError } from './api';
 
-export type NetStatus = 'idle' | 'needs-name' | 'submitting' | 'submitted' | 'queued' | 'error';
+export type NetStatus = 'idle' | 'needs-name' | 'submitting' | 'submitted' | 'queued' | 'error' | 'assist-run' | 'disabled';
 
 export interface LastSubmission {
   board: Board;

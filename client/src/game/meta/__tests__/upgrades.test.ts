@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  UPGRADES, UPGRADE_IDS, purchaseUpgrade, canPurchaseUpgrade, nextUpgradeCost, getRunModifiers, totalUpgradeCost,
+  UPGRADES, UPGRADE_IDS, UPGRADE_COST_SCALE, purchaseUpgrade, canPurchaseUpgrade, nextUpgradeCost, getRunModifiers, totalUpgradeCost,
   type UpgradeId,
 } from '../upgrades';
 import { defaultSave, type SaveData } from '../../save';
@@ -62,12 +62,13 @@ describe('upgrade table', () => {
     expect(UPGRADES.luckyDig.effect(3)).toBe(0.3);
   });
 
-  it('economy: first purchase within ~2 average runs, full tree takes hundreds of runs', () => {
+  it('economy: costs are the base table times UPGRADE_COST_SCALE (round to 5), Second Wind is 8000', () => {
     const cheapest = Math.min(...UPGRADE_IDS.map((id) => UPGRADES[id].cost(0)!));
-    expect(cheapest).toBeGreaterThanOrEqual(60);
-    expect(cheapest).toBeLessThanOrEqual(120);
-    expect(totalUpgradeCost()).toBeGreaterThan(10000);
-    expect(UPGRADES.revive.cost(0)).toBeGreaterThanOrEqual(2000);
+    expect(cheapest).toBe(Math.round((80 * UPGRADE_COST_SCALE) / 5) * 5);
+    expect(UPGRADES.magnetDuration.cost(1)).toBe(Math.max(5, Math.round((80 * UPGRADE_COST_SCALE * 1.6) / 5) * 5));
+    expect(UPGRADES.headStart.cost(0)).toBe(400 * UPGRADE_COST_SCALE);
+    expect(UPGRADES.revive.cost(0)).toBe(8000);
+    expect(totalUpgradeCost()).toBeGreaterThan(30000);
   });
 });
 

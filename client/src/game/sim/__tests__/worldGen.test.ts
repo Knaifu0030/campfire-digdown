@@ -8,6 +8,7 @@ import {
   BlockType, GameEvent, LANE_COUNT, INITIAL_EMPTY_ROWS,
   BASE_SPEED, MAX_SPEED, ROW_SPACING, SPEED_INCREASE_RATE,
   GEN_REACTION_TIME, GEN_SPEED_MARGIN,
+  DASH_DURATION, DASH_COOLDOWN, DASH_SPEED_MULT, SPEED_BURST_MULT, SPEED_TUNNEL_MULT,
 } from '../../constants';
 
 const B = BlockType;
@@ -53,22 +54,34 @@ function shiftGap(row: number): number {
   const units = Math.min(BASE_SPEED + ((row * ROW_SPACING) / 100) * SPEED_INCREASE_RATE, MAX_SPEED);
   return Math.max(1, Math.ceil((units / ROW_SPACING) * GEN_SPEED_MARGIN * GEN_REACTION_TIME));
 }
-const DASH_SPACING = 10;
-const CRACKED_MIN = 60;
+/**
+ * Re-derived from the constants: rows needed between two forced-dash rows (the
+ * second at `row`) so the dash is recharged in time at the fastest speed event
+ * (burst/tunnel, whichever is faster) with the generator's speed margin. Between
+ * the two dash presses the full cooldown elapses, DASH_DURATION of it at dash speed.
+ */
+const rowsPerSec = (row: number) => Math.min(BASE_SPEED + ((row * ROW_SPACING) / 100) * SPEED_INCREASE_RATE, MAX_SPEED) / ROW_SPACING;
+function dashSpacing(row: number): number {
+  const fastest = Math.max(SPEED_BURST_MULT, SPEED_TUNNEL_MULT) * GEN_SPEED_MARGIN;
+  const secondsAtNormalSpeed = DASH_DURATION * DASH_SPEED_MULT + DASH_COOLDOWN - DASH_DURATION;
+  return Math.max(10, Math.ceil(secondsAtNormalSpeed * rowsPerSec(row) * fastest));
+}
+const DASH_SPACING_MAX = dashSpacing(1e9);
+const CRACKED_MIN = 90;
 const lethal = (t: number) => t === B.HARD || t === B.CRACKED || t === B.LAVA;
 
 /**
  * Forward reachability over (lane, rows since last shift, rows since last
  * dash). A move goes down one row and at most one lane; a shift needs
  * shiftGap(row) rows since the previous one; the entered cell must be
- * non-lethal, or CRACKED on a forced-dash row (row >= 60, >= 10 rows after
- * the previous dash, which also makes the 3 rows before / 2 after safe).
+ * non-lethal, or CRACKED on a forced-dash row (row >= 90, >= dashSpacing(row)
+ * >= 10 rows after the previous dash, which also makes the 3 rows before / 2 after safe).
  * The player starts in the middle lane at row 0. Returns the first row with
  * no reachable state, or -1 if a path exists through every row.
  */
 function firstUnreachableRow(rows: Rows): number {
   const S = 6;
-  const D = DASH_SPACING + 1;
+  const D = DASH_SPACING_MAX + 1;
   const size = LANE_COUNT * S * D;
   let cur = new Uint8Array(size);
   let nxt = new Uint8Array(size);
@@ -77,6 +90,7 @@ function firstUnreachableRow(rows: Rows): number {
   for (let row = 1; row < rows.length; row++) {
     nxt.fill(0);
     const gap = shiftGap(row);
+    const dashGap = dashSpacing(row);
     const cells = rows[row];
     let any = false;
     for (let l = 0; l < LANE_COUNT; l++) for (let s = 0; s < S; s++) for (let d = 0; d < D; d++) {
@@ -88,7 +102,7 @@ function firstUnreachableRow(rows: Rows): number {
         const t = cells[nl];
         let nd: number;
         if (!lethal(t)) nd = Math.min(D - 1, d + 1);
-        else if (t === B.CRACKED && row >= CRACKED_MIN && d + 1 >= DASH_SPACING && isDashRow(cells)) nd = 0;
+        else if (t === B.CRACKED && row >= CRACKED_MIN && d + 1 >= dashGap && isDashRow(cells)) nd = 0;
         else continue;
         nxt[id(nl, shift ? 0 : Math.min(S - 1, s + 1), nd)] = 1;
         any = true;
@@ -141,6 +155,22 @@ describe('fairness checker (self-test)', () => {
     expect(firstUnreachableRow(ok)).toBe(-1);
     ok[115] = wall();
     expect(firstUnreachableRow(ok)).toBe(115);
+    const shallow = open(100);
+    shallow[80] = wall(); // below GEN_CRACKED_MIN_ROW (90)
+    expect(firstUnreachableRow(shallow)).toBe(80);
+  });
+  it('scales forced-dash spacing with fall speed', () => {
+    const wall = () => { const w = new Uint8Array(LANE_COUNT).fill(B.HARD); w[1] = B.CRACKED; w[4] = B.CRACKED; return w; };
+    expect(dashSpacing(100)).toBe(10);
+    expect(dashSpacing(1500)).toBeGreaterThan(20);
+    const deep = open(1700);
+    const g = dashSpacing(1600);
+    deep[1600 - g] = wall();
+    deep[1600] = wall();
+    expect(firstUnreachableRow(deep)).toBe(-1);
+    deep[1600 - g + 1] = wall();
+    deep[1600 - g] = new Uint8Array(LANE_COUNT).fill(B.SOFT);
+    expect(firstUnreachableRow(deep)).toBe(1600);
   });
 });
 
@@ -173,7 +203,7 @@ describe.each(ALL_EVENTS)('world generation under event %s', (ev) => {
         for (const t of cells) {
           if (t !== B.HARD) nonHard++;
           if (row < 300) expect(t).not.toBe(B.LAVA);
-          if (row < 60) expect(t).not.toBe(B.CRACKED);
+          if (row < 90) expect(t).not.toBe(B.CRACKED);
           if (row < 30 && ev !== GameEvent.TREASURE_POCKET) expect(POWERUPS).not.toContain(t);
         }
         expect(nonHard).toBeGreaterThanOrEqual(2);
@@ -276,15 +306,15 @@ describe('world generation: structure and pacing', () => {
     expect(per(700, 1500, isHard)).toBeGreaterThan(per(40, 150, isHard) * 1.3);
   });
 
-  it('introduces cracked walls (forced dash) after row 60 and lava after row 300', () => {
+  it('introduces cracked walls (forced dash) after row 90 and lava after row 300', () => {
     let dashRows = 0;
     let lava = 0;
     for (const { rows } of runs) {
       let lastDash = -100;
       for (let r = 0; r < ROWS; r++) {
         if (isDashRow(rows[r])) {
-          expect(r).toBeGreaterThanOrEqual(60);
-          expect(r - lastDash).toBeGreaterThanOrEqual(10);
+          expect(r).toBeGreaterThanOrEqual(90);
+          expect(r - lastDash).toBeGreaterThanOrEqual(dashSpacing(r));
           lastDash = r;
           dashRows++;
         }

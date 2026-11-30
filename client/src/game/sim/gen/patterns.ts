@@ -1,6 +1,7 @@
-import { LANE_COUNT, BlockType, GEN_DASH_MIN_SPACING, GEN_POWERUP_MIN_ROW, GEN_POWERUP_SOFT_GAP } from '../../constants';
+import { LANE_COUNT, BlockType, GEN_CRACKED_MIN_ROW, GEN_POWERUP_MIN_ROW, GEN_POWERUP_SOFT_GAP, GEN_LATE_GRIT_EXTRA_CAP } from '../../constants';
 import type { Chunk } from './chunk';
-import { lavaRamp } from './difficulty';
+import { lavaRamp, minDashSpacing } from './difficulty';
+import { detSin } from '../detMath';
 
 /**
  * Hand-designed, parameterised level patterns. Each builder writes one chunk
@@ -74,8 +75,9 @@ function sprinkleAroundPlan(c: Chunk, r0: number, r1: number, p: number, t: Bloc
 /**
  * Depth-scaled background hazards, applied by the generator *after* the safe
  * path is solved (so it never touches a path cell): rocks (cracked or lava
- * when deep) in rows that have no hazard yet, at most 1-3 per row and never
- * side by side, so the pattern's structure stays readable.
+ * when deep) in rows that have no hazard yet, at most 1-3 per row (one more
+ * in the late game, see Chunk.late) and never side by side, so the pattern's
+ * structure stays readable.
  */
 export function applyGrit(c: Chunk, p: number): void {
   if (p <= 0) return;
@@ -89,7 +91,7 @@ export function applyGrit(c: Chunk, p: number): void {
       if (t === B.HARD || t === B.CRACKED || t === B.LAVA) hazard = true;
     }
     if (hazard) continue;
-    const maxPerRow = 1 + Math.round(2 * c.diff);
+    const maxPerRow = 1 + Math.round(2 * c.diff + GEN_LATE_GRIT_EXTRA_CAP * c.late);
     let placed = 0;
     let prev = -2;
     for (let l = 0; l < L && placed < maxPerRow; l++) {
@@ -296,11 +298,11 @@ const gemDiamond: PatternDef = {
 const pillars: PatternDef = {
   id: 'pillars',
   grit: 0.18,
-  minRow: 30,
+  minRow: 50,
   weight: () => 0.8,
   build(c) {
     const rng = c.rng;
-    const n = 8 + rng.int(7);
+    const n = 6 + rng.int(5);
     c.begin(n);
     c.softField(0, n, 0.1, 0.0);
     const offset = rng.int(2);
@@ -362,7 +364,7 @@ const funnel: PatternDef = {
     const minW = c.diff < 0.3 ? 3 : c.intensity > 0.6 ? 1 : 2;
     for (let r = 0; r < n; r++) {
       const t = n > 1 ? r / (n - 1) : 0;
-      const w = L - Math.round((L - minW) * Math.sin(Math.PI * t));
+      const w = L - Math.round((L - minW) * detSin(Math.PI * t));
       const lo = clamp(fc - ((w - 1) >> 1), 0, L - w);
       for (let l = 0; l < L; l++) {
         if (l < lo || l >= lo + w) c.set(r, l, B.HARD);
@@ -677,13 +679,16 @@ const powerupAlcove: PatternDef = {
  * Forced-dash wall: clear run-up, then a full-width row of CRACKED/HARD
  * (>= 2 cracked lanes, more when shallow), then safe recovery rows with gems.
  */
+/** Upper bound on the wall's row offset inside a crackedWall chunk (runUp - 1 <= 4 whenever the pattern is eligible). */
+const CRACKED_WALL_REACH = 4;
 const crackedWall: PatternDef = {
   id: 'crackedWall',
-  minRow: 60,
-  weight: (c) => (c.rowsSinceDash + 4 < GEN_DASH_MIN_SPACING ? 0 : 0.35 + 0.6 * c.diff),
+  minRow: GEN_CRACKED_MIN_ROW,
+  // The wall row lands <= CRACKED_WALL_REACH rows into the chunk; the spacing at that (deeper) row is conservative.
+  weight: (c) => (c.rowsSinceDash + 4 < minDashSpacing(c.startRow + CRACKED_WALL_REACH) ? 0 : 0.35 + 0.6 * c.diff),
   build(c) {
     const rng = c.rng;
-    const runUp = Math.max(3 + rng.int(2) + (c.diff < 0.25 ? 1 : 0), GEN_DASH_MIN_SPACING + 1 - c.rowsSinceDash);
+    const runUp = Math.max(3 + rng.int(2) + (c.diff < 0.25 ? 1 : 0), minDashSpacing(c.startRow + CRACKED_WALL_REACH) + 1 - c.rowsSinceDash);
     const n = runUp + 4;
     c.begin(n);
     c.softField(0, runUp, 0.2, 0.0);

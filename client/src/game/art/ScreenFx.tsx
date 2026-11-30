@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { flash, sweep } from '../fx';
+import { isReduceFlashes } from './motionPrefs';
 
 const VERT = /* glsl */ `
 varying vec2 vUv;
@@ -54,6 +55,8 @@ export default function ScreenFx() {
   useFrame(() => {
     const m = mesh.current;
     if (!m) return;
+    // Reduce flashes: drop the full-screen colour flash entirely (the slow biome sweep band stays).
+    if (flash.a > 0 && isReduceFlashes()) flash.a = 0;
     const on = flash.a > 0.003 || sweep.t >= 0;
     m.visible = on;
     if (!on) return;

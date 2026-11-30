@@ -90,7 +90,7 @@ function dist(a: number[]): Dist {
   return { mean: mean(a), median: pct(a, 0.5), p10: pct(a, 0.1), p90: pct(a, 0.9) };
 }
 
-const CURVE = [50, 100, 200, 300, 450, 600, 800];
+const CURVE = [50, 100, 200, 300, 450, 600, 800, 1000, 1500, 2000];
 
 interface SetSummary {
   key: string;

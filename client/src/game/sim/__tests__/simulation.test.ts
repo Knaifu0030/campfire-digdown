@@ -8,7 +8,7 @@ import { comboMultiplier } from '../simulation';
 import {
   BlockType, LANE_COUNT, DASH_COOLDOWN, DASH_DURATION, DEATH_DURATION,
   SHIELD_DURATION, MAGNET_DURATION, SPEED_BURST_DURATION, INITIAL_EMPTY_ROWS, GameEvent,
-  LAVA_HEAT_PER_TOUCH, LAVA_HEAT_DECAY, DRILL_DURATION, COMBO_WINDOW, NEAR_MISS_WINDOW, EVENT_WARNING_TIME,
+  LAVA_HEAT_PER_TOUCH, LAVA_HEAT_DECAY, DRILL_DURATION, COMBO_WINDOW, COMBO_NEAR_MISS_TOPUP, NEAR_MISS_WINDOW, EVENT_WARNING_TIME,
   SCORE_SOFT, SCORE_GEM, SCORE_CRACKED, SCORE_TNT, SCORE_POWERUP, SCORE_NEAR_MISS,
 } from '../../constants';
 
@@ -558,10 +558,13 @@ describe('lava heat', () => {
 });
 
 describe('score and combo', () => {
-  it('multiplier is 1 + 0.1 per combo, capped at x5', () => {
+  it('multiplier is 1 + 0.04 per combo, capped at x5 (combo 100)', () => {
     expect(comboMultiplier(0)).toBe(1);
-    expect(comboMultiplier(5)).toBe(1.5);
-    expect(comboMultiplier(40)).toBe(5);
+    expect(comboMultiplier(5)).toBe(1.2);
+    expect(comboMultiplier(25)).toBe(2);
+    expect(comboMultiplier(40)).toBe(2.6);
+    expect(comboMultiplier(99)).toBe(4.96);
+    expect(comboMultiplier(100)).toBe(5);
     expect(comboMultiplier(400)).toBe(5);
   });
 
@@ -584,7 +587,7 @@ describe('score and combo', () => {
     g.grid.setRow(3, rowOf(B.GEM, l));
     const gev = runPast(g, 3);
     expect(of(gev, 'scoreAwarded')).toContainEqual({ type: 'scoreAwarded', points: SCORE_GEM, reason: 'gem', lane: l, row: 3 });
-    expect(of(gev, 'comboChanged')).toEqual([{ type: 'comboChanged', combo: 1, multiplier: 1.1 }]);
+    expect(of(gev, 'comboChanged')).toEqual([{ type: 'comboChanged', combo: 1, multiplier: 1.04 }]);
 
     const p = blankSim();
     p.grid.setRow(3, rowOf(B.POWERUP_MAGNET, l));
@@ -595,17 +598,17 @@ describe('score and combo', () => {
 
   it('scales awards by the current multiplier (rounded)', () => {
     const s = blankSim();
-    s.combo = 10; // x2
+    s.combo = 25; // x2
     s.comboTimer = 100;
     s.grid.setRow(3, rowOf(B.SOFT, lane(s)));
     s.grid.setRow(4, rowOf(B.GEM, lane(s)));
     const evs = runPast(s, 4);
     const pts = of(evs, 'scoreAwarded').map((e) => [e.reason, e.points]);
     expect(pts).toContainEqual(['soft', SCORE_SOFT * 2]);
-    // gem collected as a nearby gem (row 3 -> row 4) while still at x2, or via dig; either way x2 then x2.1
+    // gem collected as a nearby gem (row 3 -> row 4) while still at x2, or via dig; either way x2 then x2.04
     const gem = of(evs, 'scoreAwarded').find((e) => e.reason === 'gem')!;
     expect(gem.points).toBe(Math.round(SCORE_GEM * 2));
-    expect(s.combo).toBe(11);
+    expect(s.combo).toBe(26);
   });
 
   it('gems, cracked smashes, TNT and near misses all feed the same combo', () => {
@@ -684,6 +687,44 @@ describe('near miss', () => {
     expect(s.stats.nearMisses).toBe(nm.length);
     expect(of(evs, 'scoreAwarded')).toContainEqual({ type: 'scoreAwarded', points: SCORE_NEAR_MISS, reason: 'nearMiss', lane: l + 1, row: 1 });
     expect(s.combo).toBeGreaterThanOrEqual(1);
+  });
+
+  it('adds +1 combo but only tops the combo timer up to COMBO_NEAR_MISS_TOPUP', () => {
+    // Fresh combo: a near miss alone starts it with only the top-up window.
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(1, rowOf(B.HARD, l));
+    step(s, { moveRight: true });
+    const evs = runPast(s, 1);
+    expect(of(evs, 'nearMiss')).toHaveLength(1);
+    expect(s.combo).toBe(1);
+    expect(s.comboTimer).toBeLessThanOrEqual(COMBO_NEAR_MISS_TOPUP);
+    expect(s.comboTimer).toBeGreaterThan(COMBO_NEAR_MISS_TOPUP - 0.1);
+
+    // Timer above the top-up: unchanged (not refreshed to the full window).
+    const t = blankSim();
+    t.combo = 4;
+    t.comboTimer = 1.8;
+    t.grid.setRow(1, rowOf(B.HARD, lane(t)));
+    step(t, { moveLeft: true });
+    const before = t.comboTimer;
+    const tev = runPast(t, 1);
+    expect(of(tev, 'nearMiss')).toHaveLength(1);
+    expect(t.combo).toBe(5);
+    expect(t.comboTimer).toBeLessThan(before);
+    expect(t.comboTimer).toBeGreaterThan(COMBO_NEAR_MISS_TOPUP);
+
+    // Timer below the top-up: raised to it, not to COMBO_WINDOW.
+    const u = blankSim();
+    u.combo = 4;
+    u.comboTimer = 0.6;
+    u.grid.setRow(1, rowOf(B.HARD, lane(u)));
+    step(u, { moveLeft: true });
+    runPast(u, 1);
+    expect(u.combo).toBe(5);
+    expect(u.comboTimer).toBeGreaterThan(COMBO_NEAR_MISS_TOPUP - 0.1);
+    expect(u.comboTimer).toBeLessThanOrEqual(COMBO_NEAR_MISS_TOPUP);
+    expect(COMBO_NEAR_MISS_TOPUP).toBeLessThan(COMBO_WINDOW);
   });
 
   it('cracked rock next to the lane also counts', () => {

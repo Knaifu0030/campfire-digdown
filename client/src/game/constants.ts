@@ -1,5 +1,8 @@
-import { getBiomeBlend } from './art/biome';
-
+/**
+ * Gameplay constants. PURE: imported by the simulation, the Node balance tools
+ * and the server bundle, so this file must never import view code (art/, ui/,
+ * audio/, three, react...). See sim/__tests__/purity.test.ts.
+ */
 export const LANE_COUNT = 7;
 export const LANE_SPACING = 1.3;
 export const BLOCK_SIZE = 1.1;
@@ -29,7 +32,14 @@ export const SPRING_SNAP_VELOCITY = 0.1;
 export const SHIELD_DURATION = 15;
 export const MAGNET_DURATION = 8;
 export const SPEED_BURST_DURATION = 5;
-export const SPEED_BURST_MULT = 1.8;
+/** Fall-speed multiplier of the speed-burst POWERUP. */
+export const SPEED_BURST_MULT = 1.6;
+/** Fall-speed multiplier of the SPEED_TUNNEL world event (does not stack with the burst: the larger applies). */
+export const SPEED_TUNNEL_MULT = 1.4;
+/** Fastest speed-event multiplier the generator must stay fair under. */
+export const SPEED_EVENT_MAX_MULT = Math.max(SPEED_BURST_MULT, SPEED_TUNNEL_MULT);
+/** The Head Start upgrade's shield, granted at reset (seconds). Normal shield pickups use SHIELD_DURATION. */
+export const HEAD_START_SHIELD_DURATION = 90;
 export const MAGNET_RANGE = 4;
 
 // Gap (empty row) speed boost
@@ -55,16 +65,18 @@ export const DRILL_SPEED_MULT = 1.3;
 /** TNT blast covers lanes/rows within this many cells (1 = 3x3). */
 export const TNT_RADIUS = 1;
 
-export const COMBO_WINDOW = 2.5;
-export const COMBO_MULT_STEP = 0.1;
-/** Combo count at which the multiplier stops growing (1 + 40*0.1 = x5). */
-export const COMBO_MAX_STACK = 40;
+export const COMBO_WINDOW = 2.0;
+export const COMBO_MULT_STEP = 0.04;
+/** Combo count at which the multiplier stops growing (1 + 100*0.04 = x5). */
+export const COMBO_MAX_STACK = 100;
+/** A near miss adds +1 combo but only tops the combo timer up to at most this many seconds. */
+export const COMBO_NEAR_MISS_TOPUP = 1.2;
 
 /** A near miss only counts if the player changed lane within this many seconds. */
 export const NEAR_MISS_WINDOW = 0.45;
 
 /** Seconds between an event being announced and actually starting. */
-export const EVENT_WARNING_TIME = 1.5;
+export const EVENT_WARNING_TIME = 2.0;
 
 /** Base points (before the combo multiplier). Depth is +1 per new row. */
 export const SCORE_DEPTH_ROW = 1;
@@ -116,45 +128,6 @@ export const RANDOM_EVENTS: readonly GameEvent[] = [
   GameEvent.ROCK_RAIN,
 ];
 
-export interface LayerColors {
-  background: [number, number, number];
-  fog: [number, number, number];
-  fogNear: number;
-  fogFar: number;
-  ambient: [number, number, number];
-  ambientIntensity: number;
-  directional: [number, number, number];
-  softBlock: [number, number, number];
-  hardBlock: [number, number, number];
-  wallColor: [number, number, number];
-  emissive: [number, number, number];
-  emissiveIntensity: number;
-}
-
-const rgb = (c: { r: number; g: number; b: number }): [number, number, number] => [c.r, c.g, c.b];
-
-/**
- * Palette-driven layer colours (linear RGB) for a depth, derived from the biome
- * blend in art/palette.ts. Allocates; use getBiomeBlend() directly in per-frame code.
- */
-export function getLayerColors(depth: number): LayerColors {
-  const b = getBiomeBlend(depth);
-  return {
-    background: rgb(b.background),
-    fog: rgb(b.fog),
-    fogNear: b.fogNear,
-    fogFar: b.fogFar,
-    ambient: rgb(b.ambient),
-    ambientIntensity: b.ambientIntensity,
-    directional: rgb(b.key),
-    softBlock: rgb(b.soft),
-    hardBlock: rgb(b.hard),
-    wallColor: rgb(b.wall),
-    emissive: rgb(b.accent),
-    emissiveIntensity: 0,
-  };
-}
-
 export function getLaneX(lane: number): number {
   return (lane - (LANE_COUNT - 1) / 2) * LANE_SPACING;
 }
@@ -169,12 +142,15 @@ export function getRowY(row: number): number {
 /** Rows after INITIAL_EMPTY_ROWS that use the scripted, gentle tutorial patterns. */
 export const GEN_TUTORIAL_ROWS = 30;
 /** First row where CRACKED blocks (and forced-dash walls) may appear. */
-export const GEN_CRACKED_MIN_ROW = 60;
+export const GEN_CRACKED_MIN_ROW = 90;
 /** First row where LAVA may appear. */
 export const GEN_LAVA_MIN_ROW = 300;
 /** First row where powerups may appear (outside treasure pockets). */
 export const GEN_POWERUP_MIN_ROW = 30;
-/** Forced-dash rows on the safe path are at least this many rows apart. */
+/**
+ * Forced-dash rows on the safe path are at least this many rows apart; deeper
+ * down the spacing grows with fall speed (see minDashSpacing in sim/gen/difficulty.ts).
+ */
 export const GEN_DASH_MIN_SPACING = 10;
 /** Human reaction time per decision (s) used to space safe-path lane shifts. */
 export const GEN_REACTION_TIME = 0.25;
@@ -182,6 +158,18 @@ export const GEN_REACTION_TIME = 0.25;
 export const GEN_SPEED_MARGIN = 1.4;
 /** Difficulty is 1 - exp(-(row - start) / GEN_DIFFICULTY_SCALE). */
 export const GEN_DIFFICULTY_SCALE = 400;
+/**
+ * Late game: difficulty() saturates near 1 by row ~1000, so past GEN_LATE_START_ROW
+ * a second ramp (0..1 over GEN_LATE_RAMP_ROWS rows, see lateRamp in sim/gen/difficulty.ts)
+ * keeps the background hazard pass ("grit") rising for top players: its per-row cap
+ * grows by up to GEN_LATE_GRIT_EXTRA_CAP rocks, its rate by up to x(1 + GEN_LATE_GRIT_BOOST),
+ * and patterns without their own grit get up to GEN_LATE_GRIT_BASE.
+ */
+export const GEN_LATE_START_ROW = 1000;
+export const GEN_LATE_RAMP_ROWS = 1000;
+export const GEN_LATE_GRIT_EXTRA_CAP = 1;
+export const GEN_LATE_GRIT_BOOST = 0.8;
+export const GEN_LATE_GRIT_BASE = 0.15;
 /** Powerup alcoves become likely after this many rows without a powerup... */
 export const GEN_POWERUP_SOFT_GAP = 45;
 /** ...and a powerup is forced onto the safe path after this many. */

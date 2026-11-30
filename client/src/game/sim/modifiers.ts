@@ -17,7 +17,7 @@
 export interface RunModifiers {
   /** Seconds added to every magnet pickup. */
   magnetDurationBonus: number;
-  /** Seconds added to every shield pickup (and to the head-start shield). */
+  /** Seconds added to every shield pickup (not to the head-start shield, which is HEAD_START_SHIELD_DURATION). */
   shieldDurationBonus: number;
   /** Seconds added to every drill pickup. */
   drillDurationBonus: number;
@@ -27,7 +27,7 @@ export interface RunModifiers {
   dashCooldownReduction: number;
   /** Seconds added to the combo window. */
   comboWindowBonus: number;
-  /** Start the run with an active shield. */
+  /** Start the run with an active shield lasting HEAD_START_SHIELD_DURATION seconds. */
   startShield: boolean;
   /** Automatic revives available this run. */
   revives: number;

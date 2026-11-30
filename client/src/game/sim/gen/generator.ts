@@ -1,8 +1,11 @@
-import { LANE_COUNT, BlockType, GameEvent, INITIAL_EMPTY_ROWS, GEN_POWERUP_MIN_ROW, GEN_POWERUP_MAX_GAP } from '../../constants';
+import {
+  LANE_COUNT, BlockType, GameEvent, INITIAL_EMPTY_ROWS, GEN_POWERUP_MIN_ROW, GEN_POWERUP_MAX_GAP,
+  GEN_LATE_GRIT_BOOST, GEN_LATE_GRIT_BASE,
+} from '../../constants';
 import type { BlockGrid } from '../grid';
 import type { Rng } from '../rng';
 import { Chunk, isLethal, isPowerup, pickPowerup } from './chunk';
-import { difficulty, minShiftGap, MAX_SHIFT_GAP, TUTORIAL_END_ROW } from './difficulty';
+import { difficulty, lateRamp, minShiftGap, MAX_SHIFT_GAP, TUTORIAL_END_ROW } from './difficulty';
 import { BREATHER, PATTERNS, TUTORIAL_SEQUENCE, applyGrit, type PatternDef } from './patterns';
 import { carvePath, solvePath, type PathState } from './pathSolver';
 
@@ -174,6 +177,7 @@ export class WorldGenerator {
     c.rng = rng;
     c.startRow = startRow;
     c.diff = difficulty(startRow);
+    c.late = lateRamp(startRow);
     c.intensity = Math.min(1, Math.max(0, c.diff + (rng.next() - 0.5) * 0.4));
     c.heat = 0;
     c.gap = Math.min(MAX_SHIFT_GAP, minShiftGap(startRow + 24));
@@ -195,7 +199,9 @@ export class WorldGenerator {
     if (!solvePath(c, st, rng)) {
       this.carvedCells += carvePath(c, st);
     }
-    if (def.grit) applyGrit(c, def.grit * c.diff * (0.6 + 0.8 * c.diff));
+    // Background hazards; past GEN_LATE_START_ROW every non-breather pattern gets some and the rate keeps rising.
+    const grit = def.breather ? 0 : (def.grit ?? 0) + GEN_LATE_GRIT_BASE * c.late;
+    if (grit > 0) applyGrit(c, grit * c.diff * (0.6 + 0.8 * c.diff) * (1 + GEN_LATE_GRIT_BOOST * c.late));
 
     // Powerup bookkeeping (+ a guaranteed one on the path if long overdue).
     if (c.powerupRow >= 0) this.lastPowerupRow = c.powerupRow;
@@ -264,11 +270,11 @@ export class WorldGenerator {
       }
 
       case GameEvent.SPEED_TUNNEL:
-        // 1.8x speed: thin out the hazards a little (dash walls stay intact).
+        // SPEED_TUNNEL_MULT speed: thin out the hazards (dash walls stay intact).
         if (dashRow) break;
         for (let l = 0; l < L; l++) {
           const t = buf[l];
-          if ((t === B.HARD || t === B.LAVA) && rng.next() < 0.4) buf[l] = B.SOFT;
+          if ((t === B.HARD || t === B.LAVA) && rng.next() < 0.7) buf[l] = B.SOFT;
         }
         break;
 

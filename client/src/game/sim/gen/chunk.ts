@@ -69,6 +69,8 @@ export class Chunk {
   gap = 1;
   /** Difficulty at chunk start, 0..1. */
   diff = 0;
+  /** Late-game ramp at chunk start, 0..1 (lateRamp). */
+  late = 0;
   /** Per-instance intensity, 0..1, centred on diff. */
   intensity = 0;
   /** Intensity the builder reports (>= ~0.65 forces a breather next). */

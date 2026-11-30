@@ -1,7 +1,7 @@
-import { LANE_COUNT, BlockType, GEN_CRACKED_MIN_ROW, GEN_DASH_MIN_SPACING } from '../../constants';
+import { LANE_COUNT, BlockType, GEN_CRACKED_MIN_ROW } from '../../constants';
 import type { Rng } from '../rng';
 import { Chunk, MAX_CHUNK_ROWS, isLethal } from './chunk';
-import { MAX_SHIFT_GAP, minShiftGap } from './difficulty';
+import { MAX_DASH_SPACING, MAX_SHIFT_GAP, minDashSpacing, minShiftGap } from './difficulty';
 
 /**
  * Finds the safe path through a built chunk (DP over rows), continuing the
@@ -9,14 +9,15 @@ import { MAX_SHIFT_GAP, minShiftGap } from './difficulty';
  *  - the path moves at most one lane per row;
  *  - a shift arriving at row R needs R - lastShiftRow >= minShiftGap(R);
  *  - path cells are never HARD/CRACKED/LAVA, except a CRACKED cell on a row
- *    the pattern marked as forced-dash, at row >= GEN_CRACKED_MIN_ROW and
- *    >= GEN_DASH_MIN_SPACING rows after the previous dash (so the 3 rows
- *    before and 2 after are necessarily safe).
+ *    the pattern marked as forced-dash, at row R >= GEN_CRACKED_MIN_ROW and
+ *    R - lastDashRow >= minDashSpacing(R) (depth-scaled: the dash is always
+ *    recharged in time, even in the fastest speed event; it is never below
+ *    GEN_DASH_MIN_SPACING, so the 3 rows before and 2 after are safe).
  * Among valid paths the cheapest wins: 1 per shift + pattern bias + noise.
  */
 
 const S_CAP = MAX_SHIFT_GAP; // rows-since-shift, capped
-const D_CAP = GEN_DASH_MIN_SPACING; // rows-since-dash, capped
+const D_CAP = MAX_DASH_SPACING; // rows-since-dash, capped
 const S_N = S_CAP + 1;
 const D_N = D_CAP + 1;
 const STATES = LANE_COUNT * S_N * D_N;
@@ -50,6 +51,7 @@ export function solvePath(c: Chunk, st: PathState, rng: Rng): boolean {
   for (let r = 0; r < n; r++) {
     const R = c.startRow + r;
     const gap = minShiftGap(R);
+    const dashGap = minDashSpacing(R);
     const dashOk = c.dash[r] === 1 && R >= GEN_CRACKED_MIN_ROW;
     const base = r * STATES;
     const nbase = (r + 1) * STATES;
@@ -66,7 +68,7 @@ export function solvePath(c: Chunk, st: PathState, rng: Rng): boolean {
             const t = c.cells[r * LANE_COUNT + nl];
             let nd: number;
             if (!isLethal(t)) nd = Math.min(D_CAP, d + 1);
-            else if (t === BlockType.CRACKED && dashOk && d + 1 >= D_CAP) nd = 0;
+            else if (t === BlockType.CRACKED && dashOk && d + 1 >= dashGap) nd = 0;
             else continue;
             const ns = shift ? 0 : Math.min(S_CAP, s + 1);
             const cc =
@@ -126,7 +128,7 @@ export function carvePath(c: Chunk, st: PathState): number {
     const t = c.cells[i];
     c.path[r] = lane;
     if (!isLethal(t)) continue;
-    if (c.dash[r] && R >= GEN_CRACKED_MIN_ROW && R - st.lastDashRow >= D_CAP && t !== BlockType.LAVA) {
+    if (c.dash[r] && R >= GEN_CRACKED_MIN_ROW && R - st.lastDashRow >= minDashSpacing(R) && t !== BlockType.LAVA) {
       c.cells[i] = BlockType.CRACKED;
       st.lastDashRow = R;
     } else {
