@@ -88,25 +88,34 @@ html[data-input="kbd"] .dd-btn:focus,html[data-input="kbd"] .dd-focus:focus,.dd-
 .dd-affordable{border-color:rgba(255,210,62,.7)!important;box-shadow:0 0 0 1px rgba(255,210,62,.25),0 0 26px rgba(255,200,60,.18),0 10px 40px rgba(0,0,0,.45)!important}
 
 /* settings widgets */
-.dd-row{display:flex;align-items:center;gap:14px;min-height:56px;padding:6px 4px}
+.dd-row{display:flex;align-items:center;gap:.875rem;min-height:56px;padding:6px 4px}
 .dd-row+.dd-row{border-top:1px solid rgba(255,214,150,.1)}
-.dd-row__label{flex:1 1 auto;min-width:0;font-size:0.9375rem;font-weight:600;line-height:1.25}
+.dd-row__label{flex:1 1 0;min-width:0;font-size:0.9375rem;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
 .dd-row__hint{display:block;font-size:0.7812rem;font-weight:400;color:${UI.inkDim};margin-top:2px}
-.dd-slider{position:relative;flex:1 1 120px;max-width:260px;height:44px;display:flex;align-items:center;cursor:pointer;touch-action:none;border-radius:10px}
+.dd-slider{position:relative;flex:1 1 7.5rem;max-width:16rem;height:44px;display:flex;align-items:center;cursor:pointer;touch-action:none;border-radius:10px}
 .dd-slider__track{position:relative;width:100%;height:10px;border-radius:6px;background:rgba(0,0,0,.5);border:1px solid rgba(255,214,150,.3)}
 .dd-slider__fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:linear-gradient(90deg,#ff8a3c,#ffd23e)}
 .dd-slider__thumb{position:absolute;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff4dc;border:2px solid #e9751f;box-shadow:0 2px 8px rgba(0,0,0,.6)}
-.dd-slider__val{flex:0 0 48px;text-align:right;font-size:0.9375rem;color:${UI.ink}}
+.dd-slider__val{flex:0 0 3rem;text-align:right;font-size:0.9375rem;color:${UI.ink}}
 .dd-switch{appearance:none;flex:none;position:relative;width:62px;height:44px;border-radius:999px;background:rgba(0,0,0,.5);border:1px solid rgba(255,214,150,.35);cursor:pointer;transition:background .15s;-webkit-tap-highlight-color:transparent}
 .dd-switch::after{content:'';position:absolute;top:8px;left:5px;width:26px;height:26px;border-radius:50%;background:${UI.inkDim};transition:transform .15s,background .15s}
 .dd-switch[aria-checked="true"]{background:rgba(233,117,31,.55);border-color:#ffd9a0}
 .dd-switch[aria-checked="true"]::after{transform:translateX(26px);background:#fff4dc}
-.dd-switch-wrap{position:relative;flex:none;display:flex;align-items:center;gap:8px}
-.dd-switch-wrap .dd-label{min-width:26px;text-align:right}
+.dd-switch-wrap{position:relative;flex:none;display:flex;align-items:center;gap:.5rem}
+.dd-switch-wrap .dd-label{min-width:1.75rem;text-align:right}
 .dd-seg{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:rgba(0,0,0,.4);border:1px solid rgba(255,214,150,.2);flex:none;flex-wrap:wrap;justify-content:flex-end}
 .dd-seg .dd-btn{min-height:44px;min-width:44px;padding:6px 14px;font-size:1rem;border-color:transparent;background:transparent;border-radius:10px}
 .dd-seg .dd-btn[aria-checked="true"]{background:rgba(233,117,31,.6);border-color:#ffd9a0;color:#fff4dc}
-@media (max-width:520px){.dd-row{flex-wrap:wrap;row-gap:4px}.dd-row__label{flex:1 1 100%}.dd-row>.dd-seg,.dd-row>.dd-switch-wrap,.dd-row>.dd-btn{margin-left:auto}.dd-slider{max-width:none}}
+.dd-seg .dd-btn[aria-selected="true"]{background:rgba(233,117,31,.6);border-color:#ffd9a0;color:#fff4dc}
+/* Narrow screens: rows holding a wide control (segmented / slider, marked "stack") put it on its own line at full width;
+   switches and buttons stay beside their label so e.g. "Mute all" never wraps around its toggle. */
+@media (max-width:520px){
+ .dd-row--stack{flex-wrap:wrap;row-gap:.25rem}
+ .dd-row--stack>.dd-row__label{flex:1 1 100%}
+ .dd-row--stack>.dd-seg{flex:1 1 100%;display:flex}
+ .dd-row--stack>.dd-seg .dd-btn{flex:1 1 0;padding-left:.5rem;padding-right:.5rem}
+ .dd-row--stack>.dd-slider{max-width:none;flex:1 1 0}
+}
 .dd-key{min-width:96px}
 .dd-key--wait{background:rgba(127,216,255,.22)!important;border-color:${UI.cool}!important;color:#fff}
 
@@ -190,10 +199,10 @@ export function Button({ variant = 'default', small, block, disabled, navId, isD
 }
 
 /** Square icon-only button. `label` is required (aria-label + tooltip). */
-export function IconButton({ icon, label, size = 22, ...rest }: Omit<BtnProps, 'children' | 'aria-label'> & { icon: IconName; label: string; size?: number }) {
+export function IconButton({ icon, label, size = 22, iconStyle, ...rest }: Omit<BtnProps, 'children' | 'aria-label'> & { icon: IconName; label: string; size?: number; iconStyle?: CSSProperties }) {
   return (
     <Button {...rest} className={`dd-btn--icon ${rest.className ?? ''}`} aria-label={label} title={rest.title ?? label}>
-      <Icon name={icon} size={size} />
+      <Icon name={icon} size={size} style={iconStyle} />
     </Button>
   );
 }
@@ -227,7 +236,7 @@ export function GemBank({ value, float }: { value: number; float?: { key: number
         <Num>{fmt(value)}</Num>
       </div>
       {float && (
-        <span key={float.key} className="dd-float dd-num" style={{ position: 'absolute', right: 8, top: -6, color: UI.ember, fontSize: 22 }}>
+        <span key={float.key} className="dd-float dd-num" style={{ position: 'absolute', right: 8, top: -6, color: UI.ember, fontSize: '1.375rem' }}>
           -{fmt(float.amount)}
         </span>
       )}
@@ -243,7 +252,7 @@ export function ScreenFrame({ title, icon, onBack, bank, float, children }: {
     <div className="dd-slide" role="dialog" aria-modal="true" aria-label={title} style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 'max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))', background: 'linear-gradient(180deg, rgba(10,8,6,.84), rgba(10,8,6,.66))' }}>
       <div style={{ width: '100%', maxWidth: 1040, display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
         <Button small sfx="back" onClick={onBack} aria-label="Back" navId="back"><Icon name="back" size={20} /><span>Back</span></Button>
-        <h2 className="dd-display" style={{ margin: 0, fontSize: 'clamp(26px, 5vw, 40px)', display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, lineHeight: 1 }}>
+        <h2 className="dd-display" style={{ margin: 0, fontSize: 'clamp(1.625rem, 5vw, 2.5rem)', display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, lineHeight: 1 }}>
           <Icon name={icon} size={28} style={{ color: UI.ember, flex: 'none' }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
         </h2>
         {bank !== undefined && <GemBank value={bank} float={float} />}
@@ -258,9 +267,9 @@ export function ScreenFrame({ title, icon, onBack, bank, float, children }: {
 /* Settings widgets                                                    */
 /* ------------------------------------------------------------------ */
 
-export function Row({ label, hint, children, htmlFor }: { label: ReactNode; hint?: ReactNode; children: ReactNode; htmlFor?: string }) {
+export function Row({ label, hint, children, htmlFor, stack }: { label: ReactNode; hint?: ReactNode; children: ReactNode; htmlFor?: string; stack?: boolean }) {
   return (
-    <div className="dd-row">
+    <div className={`dd-row ${stack ? 'dd-row--stack' : ''}`}>
       <div className="dd-row__label" id={htmlFor}>{label}{hint && <span className="dd-row__hint">{hint}</span>}</div>
       {children}
     </div>

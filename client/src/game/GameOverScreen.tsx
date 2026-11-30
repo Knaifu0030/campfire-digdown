@@ -5,12 +5,19 @@ import { startMusic } from './audio';
 import { enterImmersive } from './ui/native';
 import { describeMission } from './meta';
 import { UI } from './art/palette';
-import Icon from './ui/icons';
+import Icon, { type IconName } from './ui/icons';
 import { Button, GemAmount, Num, Panel, UIStyles, fmt, useFlash } from './ui/kit';
 import { useFocusNav } from './ui/useFocusNav';
 import { useSettings } from './ui/settingsStore';
 import { announce } from './ui/announce';
 import * as haptics from './ui/haptics';
+import { isNetEnabled, useNetStore } from './net';
+import { dailyDateKey } from './meta';
+import NameDialog from './ui/NameDialog';
+import LeaderboardScreen from './ui/LeaderboardScreen';
+
+/** The player pressed "Not now" on the name prompt this session: stop opening it by itself (the inline button remains). */
+let nameDeclined = false;
 
 /** Count up from 0 to `target` (instant with reduced motion). */
 function useCountUp(target: number, run: boolean, instant: boolean, ms = 900) {
@@ -78,6 +85,10 @@ export default function GameOverScreen() {
   const doneRef = useRef(false);
   const [copied, flashCopied] = useFlash();
   const [copyFailed, setCopyFailed] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [nameOpen, setNameOpen] = useState(false);
+  const netStatus = useNetStore((s) => s.status);
+  const autoPrompted = useRef(false);
 
   useEffect(() => {
     const t1 = setTimeout(() => setStage('in'), 100);
@@ -152,7 +163,14 @@ export default function GameOverScreen() {
     restart();
   }, [interactive, restart]);
 
-  useFocusNav({ root, enabled: interactive, onBack: toMenu });
+  useFocusNav({ root, enabled: interactive && !boardOpen && !nameOpen, onBack: toMenu });
+
+  // "Enter a name to post your score": offered once per session without forcing it ("Not now" keeps the run queued).
+  useEffect(() => {
+    if (!interactive || netStatus !== 'needs-name' || nameDeclined || autoPrompted.current) return;
+    autoPrompted.current = true;
+    setNameOpen(true);
+  }, [interactive, netStatus]);
 
   const share = async () => {
     const lines = [
@@ -185,13 +203,13 @@ export default function GameOverScreen() {
               ) : (
                 <div className="dd-label" style={{ color: '#ff9a86' }}>You dug too deep</div>
               )}
-              <Num className="dd-ts" style={{ display: 'block', fontSize: 'clamp(54px, 15vw, 88px)', fontWeight: 800, lineHeight: 1, marginTop: 6, textShadow: '0 0 40px rgba(255,90,40,.35), 0 2px 6px rgba(0,0,0,.8)' }}><span data-testid="final-score">{fmt(shownScore)}</span></Num>
+              <Num className="dd-ts" style={{ display: 'block', fontSize: 'clamp(3.375rem, 15vw, 5.5rem)', fontWeight: 800, lineHeight: 1, marginTop: 6, textShadow: '0 0 40px rgba(255,90,40,.35), 0 2px 6px rgba(0,0,0,.8)' }}><span data-testid="final-score">{fmt(shownScore)}</span></Num>
               <div className="dd-label">Score</div>
               <div style={{ minHeight: badges.length ? 44 : 0, ...reveal(2) }}>
                 {badges.length > 0 && (
                   <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 10 }}>
                     {badges.map((b) => (
-                      <span key={b} className="dd-chip dd-chip--gem dd-glow" style={{ fontSize: 14, minHeight: 32 }}><Icon name="star" size={16} />{b}</span>
+                      <span key={b} className="dd-chip dd-chip--gem dd-glow" style={{ fontSize: '0.875rem', minHeight: 32 }}><Icon name="star" size={16} />{b}</span>
                     ))}
                   </div>
                 )}
@@ -205,7 +223,7 @@ export default function GameOverScreen() {
                 <Stat label="Gems" value={fmt(gemsEarned)} color={UI.gold} />
               </div>
               {summary && (
-                <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${UI.panelBorder}`, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14, ...reveal(3) }}>
+                <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${UI.panelBorder}`, display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.875rem', ...reveal(3) }}>
                   <Line label="Gems collected" value={<GemAmount value={summary.gemsCollected} size={15} />} />
                   {summary.gemBonus > 0 && <Line label="Gem Polish bonus" value={<GemAmount value={summary.gemBonus} size={15} prefix="+" />} />}
                   {summary.missionRewardGems > 0 && <Line label="Mission rewards" value={<GemAmount value={summary.missionRewardGems} size={15} prefix="+" />} />}
@@ -225,8 +243,10 @@ export default function GameOverScreen() {
                   </div>
                 </Panel>
               ) : (
-                <div className="dd-dim" style={{ fontSize: 13 }}>Best: <Num style={{ color: UI.ink }}>{fmt(meta.bestScore)}</Num> points · <Num style={{ color: UI.ink }}>{fmt(meta.bestDepth)}m</Num></div>
+                <div className="dd-dim" style={{ fontSize: '0.8125rem' }}>Best: <Num style={{ color: UI.ink }}>{fmt(meta.bestScore)}</Num> points · <Num style={{ color: UI.ink }}>{fmt(meta.bestDepth)}m</Num></div>
               )}
+
+              <BoardStatus daily={daily} score={score} depth={depth} onName={() => setNameOpen(true)} />
 
               {missions.length > 0 && (
                 <Panel style={{ width: '100%', padding: 14, borderColor: 'rgba(109,255,138,.5)' }}>
@@ -235,7 +255,7 @@ export default function GameOverScreen() {
                     {missions.map((m) => (
                       <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <Icon name="check" size={18} style={{ color: UI.good }} />
-                        <span style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>{describeMission(m)}</span>
+                        <span style={{ flex: 1, fontSize: '0.875rem', fontWeight: 600 }}>{describeMission(m)}</span>
                         <GemAmount value={m.reward} size={15} prefix="+" />
                       </div>
                     ))}
@@ -247,10 +267,10 @@ export default function GameOverScreen() {
                 <Panel style={{ width: '100%', padding: 14, borderColor: 'rgba(255,210,62,.6)' }}>
                   <div className="dd-label" style={{ color: UI.gold, marginBottom: 8 }}>New unlock{unlocks.length > 1 ? 's' : ''}</div>
                   {unlocks.map((u) => (
-                    <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 15 }}>
+                    <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.9375rem' }}>
                       <Icon name="sparkle" size={18} style={{ color: UI.gold }} />
-                      <span className="dd-display" style={{ fontSize: 20 }}>{u.name}</span>
-                      <span className="dd-dim" style={{ fontSize: 12 }}>{u.kind === 'skin' ? 'skin' : 'trail'}</span>
+                      <span className="dd-display" style={{ fontSize: '1.25rem' }}>{u.name}</span>
+                      <span className="dd-dim" style={{ fontSize: '0.75rem' }}>{u.kind === 'skin' ? 'skin' : 'trail'}</span>
                     </div>
                   ))}
                 </Panel>
@@ -260,24 +280,99 @@ export default function GameOverScreen() {
             <div style={{ display: 'flex', gap: 12, width: '100%', flexWrap: 'wrap', justifyContent: 'center', paddingTop: 4, ...reveal(3), pointerEvents: interactive ? 'auto' : 'none' }}>
               <Button variant="primary" navId="again" isDefault onClick={playAgain} style={{ flex: '2 1 150px', whiteSpace: 'nowrap' }}><Icon name="refresh" size={22} /> Play again</Button>
               <Button navId="menu" sfx="back" onClick={toMenu} style={{ flex: '1 1 110px', minHeight: 62 }}><Icon name="menu" size={20} /> Menu</Button>
-              <Button navId="share" block small variant="ghost" onClick={() => { void share(); }} aria-label="Copy result to clipboard">
-                <Icon name={copied && !copyFailed ? 'check' : 'share'} size={18} /> {copied ? (copyFailed ? 'Copy failed' : 'Copied') : 'Share result'}
-              </Button>
+              <div style={{ display: 'flex', gap: 10, width: '100%', flexWrap: 'wrap' }}>
+                {isNetEnabled() && netStatus !== 'disabled' && (
+                  <Button navId="board" small variant="ghost" style={{ flex: '1 1 9rem' }} onClick={() => setBoardOpen(true)}><Icon name="trophy" size={18} /> Leaderboard</Button>
+                )}
+                <Button navId="share" small variant="ghost" style={{ flex: '1 1 9rem' }} onClick={() => { void share(); }} aria-label="Copy result to clipboard">
+                  <Icon name={copied && !copyFailed ? 'check' : 'share'} size={18} /> {copied ? (copyFailed ? 'Copy failed' : 'Copied') : 'Share result'}
+                </Button>
+              </div>
               <span role="status" aria-live="polite" className="dd-sr">{copied ? (copyFailed ? 'Copy failed' : 'Result copied to clipboard') : ''}</span>
             </div>
           </div>
         </div>
         <div className="dd-label" style={{ padding: '0 12px 10px', opacity: .8 }}>{done ? 'Enter play again · Esc menu' : 'Press any key to skip'}</div>
       </div>
+      {boardOpen && (
+        <div style={{ position: 'absolute', inset: 0, zIndex: 120, background: 'rgba(8,5,3,.96)' }}>
+          <LeaderboardScreen initialBoard={daily ? 'daily' : 'all-time'} focusMe onBack={() => setBoardOpen(false)} />
+        </div>
+      )}
+      {nameOpen && (
+        <NameDialog quiet title="Enter a name" blurb="Enter a name to post your score. Your run stays saved if you skip this."
+          cancelLabel="Not now" onClose={(saved) => { if (!saved) nameDeclined = true; setNameOpen(false); }} />
+      )}
     </>
+  );
+}
+
+/** Leaderboard submission state for this run (from the net store). Nothing is shown when online boards are off or idle. */
+function BoardStatus({ daily, score, depth, onName }: { daily: boolean; score: number; depth: number; onName: () => void }) {
+  const status = useNetStore((s) => s.status);
+  const sub = useNetStore((s) => s.lastSubmission);
+  const err = useNetStore((s) => s.lastError);
+  const pending = useNetStore((s) => s.pendingCount);
+  const today = dailyDateKey(new Date());
+  // lastSubmission can still describe the previous run: only trust it when it is this run's result.
+  const mine = sub && sub.score === score && sub.depth === depth && sub.board === (daily ? 'daily' : 'all-time') ? sub : null;
+
+  let icon: IconName = 'trophy';
+  let tone: string = UI.inkDim;
+  let main: ReactNode = null;
+  let note: ReactNode = null;
+  let action: ReactNode = null;
+  switch (status) {
+    case 'needs-name': {
+      const rejected = err?.code === 'name_rejected' || err?.code === 'invalid_name';
+      icon = 'trophy'; tone = UI.gold;
+      main = rejected ? 'That name was rejected. Pick another to post your score.' : 'Enter a name to post your score';
+      action = <Button small variant="gold" navId="name-prompt" onClick={onName}><Icon name="skins" size={16} />{rejected ? 'Change name' : 'Enter name'}</Button>;
+      break;
+    }
+    case 'submitting':
+      icon = 'refresh'; tone = UI.cool; main = 'Posting your score…';
+      break;
+    case 'submitted':
+      if (!mine) return null;
+      icon = 'trophy'; tone = UI.gold;
+      main = mine.board === 'daily'
+        ? <>Rank <Num>#{fmt(mine.rank)}</Num> on {mine.date && mine.date !== today ? `the ${mine.date}` : "today's"} board</>
+        : <>Rank <Num>#{fmt(mine.rank)}</Num> all-time</>;
+      note = mine.outcome === 'improved' ? 'New personal best on this board' : mine.outcome === 'inserted' ? 'First score on this board' : mine.outcome === 'kept' ? 'Your best run on this board keeps its place' : 'Already posted';
+      break;
+    case 'queued':
+      icon = 'refresh'; tone = UI.cool; main = "Will post when you're back online";
+      note = pending > 1 ? `${pending} runs waiting` : undefined;
+      break;
+    case 'error':
+      icon = 'warning'; tone = '#ff9a86'; main = "This run couldn't be posted";
+      note = err?.message;
+      break;
+    case 'assist-run':
+      icon = 'shield'; main = "Assist mode runs aren't posted";
+      break;
+    default:
+      return null;
+  }
+  return (
+    <Panel clear role="status" aria-live="polite" style={{ width: '100%', padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12, borderColor: status === 'needs-name' ? 'rgba(255,210,62,.5)' : undefined }}>
+      <Icon name={icon} size={24} style={{ color: tone }} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="dd-label" style={{ marginBottom: 2 }}>Leaderboard</div>
+        <div style={{ fontSize: '1rem', fontWeight: 700, lineHeight: 1.25, color: tone === UI.inkDim ? UI.ink : tone }}>{main}</div>
+        {note && <div className="dd-dim" style={{ fontSize: '0.75rem', marginTop: 2 }}>{note}</div>}
+      </div>
+      {action}
+    </Panel>
   );
 }
 
 function Stat({ label, value, color, small }: { label: string; value: string; color?: string; small?: boolean }) {
   return (
     <div>
-      <div className="dd-label" style={{ fontSize: 10.5, marginBottom: 4 }}>{label}</div>
-      <Num style={{ display: 'block', fontSize: small ? 22 : 30, color: color ?? UI.ink, lineHeight: 1.1, fontWeight: 800 }}>{value}</Num>
+      <div className="dd-label" style={{ fontSize: '0.6562rem', marginBottom: 4 }}>{label}</div>
+      <Num style={{ display: 'block', fontSize: small ? '1.375rem' : '1.875rem', color: color ?? UI.ink, lineHeight: 1.1, fontWeight: 800 }}>{value}</Num>
     </div>
   );
 }

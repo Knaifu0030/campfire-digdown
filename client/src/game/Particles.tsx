@@ -8,15 +8,13 @@ import { useGameStore } from './useGameStore';
 import { sim } from './sim/simulation';
 import { fxGeneration } from './fx';
 import { viewDt } from './timeScale';
+import { getHudGemPx } from './ui/gemTarget';
 import {
   M_FLASH, M_PUFF, M_RING_H, M_RING_V, M_SPARK,
   clearVfx, emitCombo, emitCracked, emitDash, emitDeath, emitDigDust, emitGem, emitLava,
   emitNearMiss, emitPowerup, emitRevive, emitShieldBreak, emitTnt,
   flashes, hexes, homeTarget, puffs, rings, shards, updateVfx, type Pool,
 } from './vfx';
-
-/** Where the HUD gem counter sits on screen (CSS px from the top-left); gem shards fly there. */
-const HUD_GEM_PX = { x: 150, y: 44 };
 
 function radialTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -140,8 +138,9 @@ export default function Particles() {
 
     // HUD gem counter in world space: ray through its NDC point, intersected with z = 0.45.
     camera.updateMatrixWorld();
-    const nx = (HUD_GEM_PX.x / state.size.width) * 2 - 1;
-    const ny = 1 - (HUD_GEM_PX.y / state.size.height) * 2;
+    const gemPx = getHudGemPx();
+    const nx = (gemPx.x / state.size.width) * 2 - 1;
+    const ny = 1 - (gemPx.y / state.size.height) * 2;
     t.d.set(nx, ny, 0.5).unproject(camera).sub(camera.position);
     const k = (0.45 - camera.position.z) / (t.d.z || -1);
     homeTarget.x = camera.position.x + t.d.x * k;

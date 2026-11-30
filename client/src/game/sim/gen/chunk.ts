@@ -67,7 +67,7 @@ export class Chunk {
   firstShift = 0;
   /** Conservative minimum rows between path shifts inside this chunk. */
   gap = 1;
-  /** Difficulty at chunk start, 0..1. */
+  /** Difficulty at chunk start, 0..1 (up to 1 + GEN_LATE_DIFF_BONUS in the late game). */
   diff = 0;
   /** Late-game ramp at chunk start, 0..1 (lateRamp). */
   late = 0;

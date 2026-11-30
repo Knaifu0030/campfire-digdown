@@ -10,6 +10,8 @@ import { Button, Num, Panel, Row, ScreenFrame, Segmented, Slider, Toggle } from 
 import { useSettings } from './settingsStore';
 import { announce } from './announce';
 import { useFocusNav } from './useFocusNav';
+import NameDialog from './NameDialog';
+import { isNetEnabled, useNetStore } from '../net';
 
 function Section({ title, icon, children }: { title: string; icon: IconName; children: ReactNode }) {
   return (
@@ -27,7 +29,14 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
   const capturing = useRef(false);
   const rebindingAction = useControlsStore((s) => s.rebindingAction);
   capturing.current = rebindingAction !== null;
-  useFocusNav({ root, onBack, isCapturing: () => capturing.current });
+  const [nameOpen, setNameOpen] = useState(false);
+  const playerName = useNetStore((s) => s.playerName);
+  useFocusNav({ root, onBack, enabled: !nameOpen, isCapturing: () => capturing.current });
+  const closeName = () => {
+    setNameOpen(false);
+    // useFocusNav re-focuses its default item when it re-enables: put focus back on the button that opened the dialog.
+    setTimeout(() => root.current?.querySelector<HTMLElement>('[data-nav-id="name-edit"]')?.focus({ preventScroll: true }), 30);
+  };
 
   const muted = useAudioSettings((s) => s.muted);
   const music = useAudioSettings((s) => s.musicVolume);
@@ -80,13 +89,13 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
       <ScreenFrame title="Settings" icon="settings" onBack={onBack}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 720, margin: '0 auto' }}>
           <Section title="Audio" icon="music">
-            <Row label="Music volume"><Slider label="Music volume" value={music} onChange={setMusicVolume} /></Row>
-            <Row label="Effects volume"><Slider label="Effects volume" value={sfx} onChange={setSfxVolume} /></Row>
+            <Row stack label="Music volume"><Slider label="Music volume" value={music} onChange={setMusicVolume} /></Row>
+            <Row stack label="Effects volume"><Slider label="Effects volume" value={sfx} onChange={setSfxVolume} /></Row>
             <Row label="Mute all" hint="Shortcut: M"><Toggle label="Mute all audio" value={muted} onChange={() => toggleMuted()} /></Row>
           </Section>
 
           <Section title="Display" icon="settings">
-            <Row label="Graphics quality" hint={qualityChanged ? 'Saved. Some effects apply fully on the next run or after a reload.' : 'Low trims shadows, debris and props for slower devices.'}>
+            <Row stack label="Graphics quality" hint={qualityChanged ? 'Saved. Some effects apply fully on the next run or after a reload.' : 'Low trims shadows, debris and props for slower devices.'}>
               <Segmented label="Graphics quality" value={st.quality} onChange={(v) => { st.set({ quality: v }); setQualityChanged(true); }}
                 options={[{ value: 'high', label: 'High' }, { value: 'low', label: 'Low' }]} />
             </Row>
@@ -98,32 +107,32 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
             <Row label="Reduced motion" hint="Calmer menus, no pulsing, shake off.">
               <Toggle label="Reduced motion" value={st.reducedMotion} onChange={(v) => st.set({ reducedMotion: v })} />
             </Row>
-            <Row label="Screen shake" hint={st.reducedMotion ? 'Off while reduced motion is on.' : undefined}>
+            <Row stack label="Screen shake" hint={st.reducedMotion ? 'Off while reduced motion is on.' : undefined}>
               <Slider label="Screen shake" value={st.screenShake} onChange={(v) => st.set({ screenShake: v })} />
             </Row>
           </Section>
 
           <Section title="Touch" icon="touch">
-            <Row label="Touch controls" hint="Auto shows them only on touch devices.">
+            <Row stack label="Touch controls" hint="Auto shows them only on touch devices.">
               <Segmented label="Show touch controls" value={st.showTouchControls} onChange={(v) => st.set({ showTouchControls: v })}
                 options={[{ value: 'auto', label: 'Auto' }, { value: 'on', label: 'On' }, { value: 'off', label: 'Off' }]} />
             </Row>
-            <Row label="Control scheme" hint={st.controlScheme === 'swipe' ? 'Swipe left or right to change lane. Tap or swipe down to dash.' : 'Tap the left or right side to change lane. Dash button at the bottom.'}>
+            <Row stack label="Control scheme" hint={st.controlScheme === 'swipe' ? 'Swipe left or right to change lane. Tap or swipe down to dash.' : 'Tap the left or right side to change lane. Dash button at the bottom.'}>
               <Segmented label="Touch control scheme" value={st.controlScheme} onChange={(v) => st.set({ controlScheme: v })}
                 options={[{ value: 'buttons', label: 'Buttons', icon: 'touch' }, { value: 'swipe', label: 'Swipe', icon: 'swipe' }]} />
             </Row>
-            <Row label="Control size">
+            <Row stack label="Control size">
               <Segmented label="Touch control size" value={st.controlSize} onChange={(v) => st.set({ controlSize: v })}
                 options={[{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }]} />
             </Row>
-            <Row label="Dash button position" hint="Buttons scheme only.">
+            <Row stack label="Dash button position" hint="Buttons scheme only.">
               <Segmented label="Dash button position" value={st.dashPosition} onChange={(v) => st.set({ dashPosition: v })}
                 options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }]} />
             </Row>
             <Row label="Left-handed layout" hint="Mirrors the dash button to the other side.">
               <Toggle label="Left-handed layout" value={st.leftHanded} onChange={(v) => st.set({ leftHanded: v })} />
             </Row>
-            <Row label="Control opacity">
+            <Row stack label="Control opacity">
               <Slider label="Touch control opacity" value={(st.touchOpacity - 0.3) / 0.7} onChange={(v) => st.set({ touchOpacity: 0.3 + v * 0.7 })}
                 format={() => `${Math.round(st.touchOpacity * 100)}%`} />
             </Row>
@@ -144,6 +153,14 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
             </Row>
           </Section>
 
+          {isNetEnabled() && (
+            <Section title="Leaderboards" icon="trophy">
+              <Row label="Player name" hint={playerName ? <>Shown as <b style={{ color: UI.ink }}>{playerName}</b></> : 'Not set yet. You can add one after a run.'}>
+                <Button small navId="name-edit" onClick={() => setNameOpen(true)}><Icon name="skins" size={18} />{playerName ? 'Change' : 'Set name'}</Button>
+              </Row>
+            </Section>
+          )}
+
           <Section title="Keyboard" icon="keyboard">
             {bindings.map((b) => {
               const waiting = rebindingAction === b.action;
@@ -156,7 +173,7 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
                 </Row>
               );
             })}
-            <div role="status" aria-live="polite" className="dd-dim" style={{ fontSize: 13, minHeight: 20, padding: '2px 4px 6px', color: notice ? UI.gold : undefined }}>
+            <div role="status" aria-live="polite" className="dd-dim" style={{ fontSize: '0.8125rem', minHeight: 20, padding: '2px 4px 6px', color: notice ? UI.gold : undefined }}>
               {rebindingAction ? 'Press the new key now. Esc cancels.' : notice ?? 'Select a key, then press the one you want.'}
             </div>
             <div style={{ padding: '0 4px 10px' }}>
@@ -166,10 +183,10 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
 
           <Section title="Progress" icon="trash">
             {inGame ? (
-              <div className="dd-dim" style={{ fontSize: 13.5, padding: '8px 4px 12px' }}>Progress can be reset from the main menu settings.</div>
+              <div className="dd-dim" style={{ fontSize: '0.8438rem', padding: '8px 4px 12px' }}>Progress can be reset from the main menu settings.</div>
             ) : confirmReset ? (
               <div role="alertdialog" aria-label="Confirm reset" style={{ padding: '8px 4px 12px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ fontSize: 14.5, lineHeight: 1.4, color: '#ffb3a3', display: 'flex', gap: 8 }}>
+                <div style={{ fontSize: '0.9062rem', lineHeight: 1.4, color: '#ffb3a3', display: 'flex', gap: 8 }}>
                   <Icon name="warning" size={20} style={{ marginTop: 1 }} />
                   <span>This erases your gems, upgrades, skins, missions and records. It cannot be undone.</span>
                 </div>
@@ -185,12 +202,13 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
             )}
           </Section>
 
-          <div className="dd-dim" style={{ textAlign: 'center', fontSize: 12.5, lineHeight: 1.6, padding: '4px 8px 12px' }}>
-            <span className="dd-display" style={{ fontSize: 18, color: UI.ink }}>DIG DOWN</span> <Num style={{ fontWeight: 500 }}>v1</Num>
+          <div className="dd-dim" style={{ textAlign: 'center', fontSize: '0.7812rem', lineHeight: 1.6, padding: '4px 8px 12px' }}>
+            <span className="dd-display" style={{ fontSize: '1.125rem', color: UI.ink }}>DIG DOWN</span> <Num style={{ fontWeight: 500 }}>v1</Num>
             <br />Built with React, three.js and zustand. Every sound and tune is synthesised in code.
           </div>
         </div>
       </ScreenFrame>
+      {nameOpen && <NameDialog onClose={closeName} title="Your name" blurb="Shown next to your score on the leaderboards." />}
     </div>
   );
 }

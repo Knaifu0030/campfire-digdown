@@ -51,7 +51,7 @@ export default function SkinsScreen({ onBack }: { onBack: () => void }) {
     let variant: 'default' | 'gold' | 'primary' = 'default';
     if (selected) { label = <><Icon name="check" size={20} /> Equipped</>; disabled = true; }
     else if (owned) { label = 'Equip'; variant = 'gold'; }
-    else if (u.kind === 'price') { label = canBuy ? <>Buy <GemAmount value={price} /></> : <><GemAmount value={price} /> <span style={{ fontSize: 14 }}>· need <Num>{fmt(price - meta.gems)}</Num> more</span></>; disabled = !canBuy; variant = canBuy ? 'gold' : 'default'; }
+    else if (u.kind === 'price') { label = canBuy ? <>Buy <GemAmount value={price} /></> : <><GemAmount value={price} /> <span style={{ fontSize: '0.875rem' }}>· need <Num>{fmt(price - meta.gems)}</Num> more</span></>; disabled = !canBuy; variant = canBuy ? 'gold' : 'default'; }
     else { label = <><Icon name="lock" size={18} /> Locked</>; disabled = true; }
     return (
       <Panel key={c.id} affordable={canBuy} className="dd-in" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, borderColor: selected ? UI.good : undefined, position: 'relative', overflow: 'hidden' }}>
@@ -61,8 +61,8 @@ export default function SkinsScreen({ onBack }: { onBack: () => void }) {
             {!owned && <Icon name="lock" size={22} />}
           </div>
           <div style={{ minWidth: 0 }}>
-            <div className="dd-display" style={{ fontSize: 22, lineHeight: 1.1 }}>{c.name}</div>
-            <div className="dd-dim" style={{ fontSize: 12.5, marginTop: 3 }}>
+            <div className="dd-display" style={{ fontSize: '1.375rem', lineHeight: 1.1 }}>{c.name}</div>
+            <div className="dd-dim" style={{ fontSize: '0.7812rem', marginTop: 3 }}>
               {u.kind === 'default' ? 'Default' : u.kind === 'price' ? (owned ? 'Owned' : 'Shop item') : owned ? 'Unlocked' : u.label}
             </div>
           </div>
@@ -70,7 +70,7 @@ export default function SkinsScreen({ onBack }: { onBack: () => void }) {
         {prog && !owned && (
           <div>
             <ProgressBar fraction={prog.current / prog.target} />
-            <Num className="dd-dim" style={{ fontSize: 12, marginTop: 4, display: 'block', fontWeight: 600 }}>{fmt(Math.min(prog.current, prog.target))} / {fmt(prog.target)}</Num>
+            <Num className="dd-dim" style={{ fontSize: '0.75rem', marginTop: 4, display: 'block', fontWeight: 600 }}>{fmt(Math.min(prog.current, prog.target))} / {fmt(prog.target)}</Num>
           </div>
         )}
         <Button block small variant={variant} disabled={disabled} sfx={owned ? 'select' : 'buy'} onClick={() => act(c)} navId={`${c.kind}-${c.id}`} isDefault={first}

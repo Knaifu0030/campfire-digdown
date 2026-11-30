@@ -159,7 +159,7 @@ function SwipeLayer() {
       />
       <div style={{ ...lay.css, transform: lay.side === 'center' ? 'translateX(-50%)' : undefined, pointerEvents: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
         {hint && (
-          <div style={{ textShadow: '0 1px 2px rgba(0,0,0,.95)', fontSize: 13, fontWeight: 600, color: UI.ink, background: 'rgba(10,7,4,.6)', padding: '4px 12px', borderRadius: 999, border: '1px solid rgba(255,214,150,.25)', whiteSpace: 'nowrap' }}>
+          <div style={{ textShadow: '0 1px 2px rgba(0,0,0,.95)', fontSize: '0.8125rem', fontWeight: 600, color: UI.ink, background: 'rgba(10,7,4,.6)', padding: '4px 12px', borderRadius: 999, border: '1px solid rgba(255,214,150,.25)', whiteSpace: 'nowrap' }}>
             Swipe to steer · tap to dash
           </div>
         )}

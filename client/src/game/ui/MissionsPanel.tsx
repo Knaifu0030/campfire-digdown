@@ -11,11 +11,11 @@ export function MissionRow({ m, compact }: { m: MissionState; compact?: boolean 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? 5 : 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
-        <span style={{ fontSize: compact ? 13.5 : 16, fontWeight: 600, lineHeight: 1.3 }}>{describeMission(m)}</span>
-        <span style={{ fontSize: compact ? 13 : 15, flex: 'none' }}><GemAmount value={m.reward} size={compact ? 14 : 16} prefix="+" /></span>
+        <span style={{ fontSize: compact ? '0.8438rem' : '1rem', fontWeight: 600, lineHeight: 1.3 }}>{describeMission(m)}</span>
+        <span style={{ fontSize: compact ? '0.8125rem' : '0.9375rem', flex: 'none' }}><GemAmount value={m.reward} size={compact ? 14 : 16} prefix="+" /></span>
       </div>
       <ProgressBar fraction={p.fraction} done={p.done} />
-      <Num className="dd-dim" style={{ fontSize: 12, fontWeight: 600 }}>{fmt(Math.min(p.current, p.target))} / {fmt(p.target)}</Num>
+      <Num className="dd-dim" style={{ fontSize: '0.75rem', fontWeight: 600 }}>{fmt(Math.min(p.current, p.target))} / {fmt(p.target)}</Num>
     </div>
   );
 }
@@ -45,7 +45,7 @@ export default function MissionsScreen({ onBack }: { onBack: () => void }) {
               <MissionRow m={m} />
             </Panel>
           ))}
-          <div className="dd-dim" style={{ fontSize: 13, textAlign: 'center', lineHeight: 1.5 }}>
+          <div className="dd-dim" style={{ fontSize: '0.8125rem', textAlign: 'center', lineHeight: 1.5 }}>
             Missions are checked when a run ends. Completed missions pay gems and are replaced by a new one.
             <br />Completed so far: <Num style={{ color: UI.ink }}>{fmt(meta.missionsCompleted)}</Num>
           </div>

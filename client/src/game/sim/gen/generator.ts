@@ -1,6 +1,6 @@
 import {
   LANE_COUNT, BlockType, GameEvent, INITIAL_EMPTY_ROWS, GEN_POWERUP_MIN_ROW, GEN_POWERUP_MAX_GAP,
-  GEN_LATE_GRIT_BOOST, GEN_LATE_GRIT_BASE,
+  GEN_LATE_GRIT_BOOST, GEN_LATE_GRIT_BASE, GEN_LATE_BREATHER_HEAT,
 } from '../../constants';
 import type { BlockGrid } from '../grid';
 import type { Rng } from '../rng';
@@ -18,6 +18,15 @@ const ROW_INFO_SIZE = 256;
 
 /** Chunks with heat >= this are always followed by a breather. */
 export const INTENSE_HEAT = 0.75;
+
+/**
+ * Heat that forces a breather after a chunk: INTENSE_HEAT, rising by up to
+ * GEN_LATE_BREATHER_HEAT in the late game (late = lateRamp at the chunk start), so
+ * fewer hard chunks get an automatic breather (the stress budget still applies).
+ */
+export function intenseHeat(late: number): number {
+  return late > 0 ? INTENSE_HEAT + GEN_LATE_BREATHER_HEAT * late : INTENSE_HEAT;
+}
 
 /**
  * Pattern/chunk based level generator. Owns all generation state; one
@@ -221,7 +230,7 @@ export class WorldGenerator {
     } else {
       this.stress += (c.heat * c.n) / 8;
       const budget = 3 + 3 * c.diff;
-      this.forceBreather = startRow >= TUTORIAL_END_ROW && (c.heat >= INTENSE_HEAT || this.stress >= budget);
+      this.forceBreather = startRow >= TUTORIAL_END_ROW && (c.heat >= intenseHeat(c.late) || this.stress >= budget);
     }
     this.lastPattern = idx;
     this.pos = 0;

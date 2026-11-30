@@ -16,6 +16,7 @@ import {
   SPEED_EVENT_MAX_MULT,
   GEN_LATE_START_ROW,
   GEN_LATE_RAMP_ROWS,
+  GEN_LATE_DIFF_BONUS,
 } from '../../constants';
 import { detExp } from '../detMath';
 
@@ -23,12 +24,17 @@ import { detExp } from '../detMath';
 export const TUTORIAL_END_ROW = INITIAL_EMPTY_ROWS + GEN_TUTORIAL_ROWS;
 
 /**
- * Smooth difficulty in [0, 1): 0 through the tutorial, ~0.16 at row 100,
- * ~0.5 at 300, ~0.82 at 700, saturating towards 1 deeper down.
+ * Smooth difficulty: 0 through the tutorial, ~0.16 at row 100, ~0.5 at 300,
+ * ~0.82 at 700, ~0.91 at 1000; past GEN_LATE_START_ROW the late ramp adds up
+ * to GEN_LATE_DIFF_BONUS (~1.12 at 1500, ~1.29 from 2000 on). Values above 1
+ * only raise densities; pattern intensity stays clamped to [0, 1].
  */
 export function difficulty(row: number): number {
   const x = row - TUTORIAL_END_ROW;
-  return x <= 0 ? 0 : 1 - detExp(-x / GEN_DIFFICULTY_SCALE);
+  if (x <= 0) return 0;
+  const base = 1 - detExp(-x / GEN_DIFFICULTY_SCALE);
+  const late = lateRamp(row);
+  return late > 0 ? base + GEN_LATE_DIFF_BONUS * late : base;
 }
 
 /** Late-game ramp: 0 down to GEN_LATE_START_ROW, rising linearly to 1 over GEN_LATE_RAMP_ROWS rows. */

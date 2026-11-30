@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useLayoutEffect, type CSSProperties } from 'react';
 import { useGameStore } from './useGameStore';
 import { addSimEventListener } from './session';
 import type { ScoreReason } from './sim/events';
@@ -9,6 +9,11 @@ import Icon, { type IconName } from './ui/icons';
 import { IconButton, Num, UIStyles, fmt } from './ui/kit';
 import DashRing from './ui/DashRing';
 import { useTouchControlsActive } from './ui/useTouchMode';
+import { trackHudGem } from './ui/gemTarget';
+import { HUD_UNIT_VAR, U } from './ui/hudUnit';
+import { announce } from './ui/announce';
+import * as haptics from './ui/haptics';
+import { MILESTONE_EVENT, onBiomeArrival, type BiomeArrival } from './art/biomeEvents';
 
 /**
  * In-run HUD. Layout rule: everything lives in the two side columns (score/gems/combo/heat on the left,
@@ -17,50 +22,65 @@ import { useTouchControlsActive } from './ui/useTouchMode';
  * Numbers are <Num> (Inter, tabular); icons + text always accompany colour.
  */
 
+/**
+ * Viewport-aware unit: 1rem on phones (honours the system font size up to 20px), growing with the short side
+ * of the viewport so the HUD stays legible on 1080p/4K desktops without CSS zoom. U(n) = n px at the base size.
+ */
+const hu = U;
+
 const HUD_CSS = `
-.hud{pointer-events:none;color:${UI.ink}}
-.hud-col{position:absolute;top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:8px;max-width:112px}
-.hud-left{left:max(10px,env(safe-area-inset-left));align-items:flex-start}
-.hud-right{right:max(10px,env(safe-area-inset-right));align-items:flex-end}
-.hud-card{background:rgba(10,7,4,.58);border:1px solid rgba(255,214,150,.22);border-radius:12px;padding:5px 10px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.hud-score{font-size:clamp(24px,2.4vw + 14px,46px);font-weight:800;line-height:1;color:#fff3d0}
-.hud-depth{font-size:clamp(26px,2.4vw + 14px,48px);font-weight:800;line-height:1;color:#fff}
-.hud-biome{font-size:0.75rem;letter-spacing:.16em;text-transform:uppercase;color:${UI.inkDim}}
+.hud{${HUD_UNIT_VAR};pointer-events:none;color:${UI.ink}}
+.hud-col{position:absolute;top:max(${U(10)},env(safe-area-inset-top));display:flex;flex-direction:column;gap:${U(8)};max-width:${U(112)}}
+.hud-left{left:max(${U(10)},env(safe-area-inset-left));align-items:flex-start}
+.hud-right{right:max(${U(10)},env(safe-area-inset-right));align-items:flex-end}
+.hud-card{background:rgba(10,7,4,.58);border:1px solid rgba(255,214,150,.22);border-radius:${U(12)};padding:${U(5)} ${U(10)};backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.hud-score{font-size:${U(24)};font-weight:800;line-height:1;color:#fff3d0}
+.hud-depth{font-size:${U(26)};font-weight:800;line-height:1;color:#fff}
+.hud-biome{font-size:${U(12)};letter-spacing:.16em;text-transform:uppercase;color:${UI.inkDim}}
 .hud-biome,.hud-lab{font-family:'Pirata One','Inter',sans-serif}
-.hud-lab{font-size:0.75rem;letter-spacing:.18em;text-transform:uppercase;color:${UI.inkDim};line-height:1.1}
-.hud-row{display:flex;align-items:center;gap:6px}
-.hud-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;min-height:28px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.3);font-size:0.8125rem;font-weight:700}
+.hud-lab{font-size:${U(12)};letter-spacing:.18em;text-transform:uppercase;color:${UI.inkDim};line-height:1.1}
+.hud-row{display:flex;align-items:center;gap:${U(6)}}
+.hud-chip{display:inline-flex;align-items:center;gap:${U(6)};padding:${U(3)} ${U(10)} ${U(3)} ${U(8)};min-height:${U(28)};border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.3);font-size:${U(13)};font-weight:700}
 .hud-chip .hud-t{display:none;font-family:'Pirata One','Inter',sans-serif;font-weight:400;letter-spacing:.1em;text-transform:uppercase}
-.hud-tray{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
-.hud-pu{display:flex;align-items:center;gap:6px;padding:2px 8px 2px 2px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.22)}
-.hud-pu .hud-t{display:none;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.1em;text-transform:uppercase;font-size:0.8125rem}
+.hud-tray{display:flex;flex-direction:column;gap:${U(6)};align-items:flex-end}
+.hud-pu{display:flex;align-items:center;gap:${U(6)};padding:${U(2)} ${U(8)} ${U(2)} ${U(2)};border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.22)}
+.hud-pu .hud-t{display:none;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.1em;text-transform:uppercase;font-size:${U(13)}}
 .hud-pu--low{animation:hud-blink .5s steps(2) infinite}
-.hud-banner{max-width:136px;padding:6px 10px;border-radius:12px;background:rgba(10,7,4,.7);border:1.5px solid var(--c);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;flex-direction:column;gap:2px}
+.hud-banner{max-width:${U(136)};padding:${U(6)} ${U(10)};border-radius:${U(12)};background:rgba(10,7,4,.7);border:1.5px solid var(--c);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;flex-direction:column;gap:${U(2)}}
 .hud-banner--warn{background:rgba(70,10,6,.78);animation:hud-warn .6s ease-in-out infinite}
-.hud-banner-t{display:flex;align-items:center;gap:6px;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;font-size:0.9375rem;line-height:1.1;color:var(--c)}
-.hud-bottom{position:absolute;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
-.hud-pop{position:relative;width:100%;height:84px}
-.hud-pop-i{position:absolute;left:0;bottom:0;white-space:nowrap;display:flex;align-items:center;gap:4px;font-size:1.125rem;font-weight:800;animation:hud-float 900ms ease-out forwards;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.7)}
-@media (min-width:480px){.hud-col{max-width:190px}.hud-banner{max-width:190px}.hud-pop-i{font-size:1.375rem}}
+.hud-banner-t{display:flex;align-items:center;gap:${U(6)};font-family:'Pirata One','Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;font-size:${U(15)};line-height:1.1;color:var(--c)}
+.hud .dd-btn--icon{min-width:max(44px,${U(44)});min-height:max(44px,${U(44)})}
+.hud-bottom{position:absolute;left:50%;bottom:max(${U(12)},env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:${U(2)}}
+.hud-pop{position:relative;width:100%;height:${U(84)}}
+.hud-pop-i{position:absolute;left:0;bottom:0;white-space:nowrap;display:flex;align-items:center;gap:${U(4)};font-size:${U(18)};font-weight:800;animation:hud-float 900ms ease-out forwards;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.7)}
+@media (min-width:480px){.hud-col{max-width:${U(190)}}.hud-banner{max-width:${U(190)}}.hud-pop-i{font-size:${U(22)}}}
 @media (min-width:760px){
- .hud-col{top:max(18px,env(safe-area-inset-top));gap:10px;max-width:260px}
- .hud-left{left:max(20px,env(safe-area-inset-left))}.hud-right{right:max(20px,env(safe-area-inset-right))}
- .hud-banner{max-width:260px}.hud-banner-t{font-size:1.1875rem}
+ .hud-col{top:max(${U(18)},env(safe-area-inset-top));gap:${U(10)};max-width:${U(260)}}
+ .hud-left{left:max(${U(20)},env(safe-area-inset-left))}.hud-right{right:max(${U(20)},env(safe-area-inset-right))}
+ .hud-banner{max-width:${U(260)}}.hud-banner-t{font-size:${U(19)}}
  .hud-chip .hud-t,.hud-pu .hud-t{display:inline}
- .hud-card{padding:7px 14px}.hud-chip{font-size:0.9375rem}
+ .hud-card{padding:${U(7)} ${U(14)}}.hud-chip{font-size:${U(15)}}
+ .hud-score{font-size:${U(30)}}.hud-depth{font-size:${U(32)}}
 }
-@media (min-width:1500px){.hud-col{zoom:1.3}}
+/* Biome arrival banner + milestone tick (upper third, semi-transparent; animated with WAAPI so reduced motion gets a plain fade). */
+.hud-biome-banner{position:absolute;left:0;right:0;top:max(18%,calc(env(safe-area-inset-top) + ${U(84)}));display:flex;flex-direction:column;align-items:center;gap:${U(2)};text-align:center;opacity:0;pointer-events:none}
+.hud-biome-banner .hud-bb-k{font-family:'Pirata One','Inter',sans-serif;font-size:${U(13)};letter-spacing:.3em;text-transform:uppercase;color:#fff3d0;text-shadow:0 1px 4px rgba(0,0,0,.9)}
+.hud-biome-banner .hud-bb-n{font-family:'Pirata One','Inter',sans-serif;font-size:min(${U(52)},12vw);letter-spacing:.06em;line-height:1;color:var(--c);text-shadow:0 2px 0 rgba(0,0,0,.7),0 0 26px rgba(0,0,0,.8)}
+.hud-biome-banner .hud-bb-r{width:min(60vw,${U(260)});height:2px;background:linear-gradient(90deg,transparent,var(--c),transparent)}
 @keyframes hud-pop{0%{transform:scale(1.45)}100%{transform:scale(1)}}
 @keyframes hud-float{0%{opacity:0;transform:translateY(8px)}15%{opacity:1}100%{opacity:0;transform:translateY(-62px)}}
 @keyframes hud-blink{0%,100%{opacity:1}50%{opacity:.45}}
 @keyframes hud-warn{0%,100%{filter:brightness(1)}50%{filter:brightness(1.5)}}
 @keyframes hud-edge{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes hud-heat{0%,100%{box-shadow:0 0 0 rgba(255,60,30,0)}50%{box-shadow:0 0 16px rgba(255,60,30,.8)}}
+/* Colour-blind mode: every status is also a label, an icon and a border/fill pattern. */
 html[data-cb="1"] .hud-chip .hud-t,html[data-cb="1"] .hud-pu .hud-t{display:inline}
 html[data-cb="1"] .hud-pu--shield{border:2px solid #4aa8ff}html[data-cb="1"] .hud-pu--magnet{border:2px dashed #c45cff}
 html[data-cb="1"] .hud-pu--drill{border:2px dotted #ff9a2e}html[data-cb="1"] .hud-pu--speed{border:3px double #5cff7a}
 html[data-cb="1"] .hud-bar-fill{background-image:repeating-linear-gradient(135deg,rgba(0,0,0,.35) 0 4px,transparent 4px 8px)!important}
-html[data-cb="1"] .hud-banner--warn{border-style:dashed}
+html[data-cb="1"] .hud-banner--warn{border-style:dashed;border-width:2.5px}
+html[data-cb="1"] .hud-banner{border-width:2.5px}
+html[data-cb="1"] .hud-heat{border-style:dashed!important;border-width:2px}
 html[data-rf="1"] .hud *,html[data-rf="1"] .hud-edge{animation:none!important}
 html[data-rf="1"] .hud-edge{display:none}
 html[data-rm="1"] .hud *,html[data-rm="1"] .hud-edge{animation:none!important}
@@ -88,6 +108,9 @@ export default function GameHUD() {
   const activeEvent = useGameStore((s) => s.activeEvent);
   const pendingEvent = useGameStore((s) => s.pendingEvent);
   const touch = useTouchControlsActive();
+  const gemRef = useRef<HTMLDivElement>(null);
+  // Tell the particle layer where the gem counter really is (measured on layout / resize / orientation change).
+  useLayoutEffect(() => (gemRef.current ? trackHudGem(gemRef.current) : undefined), []);
 
   return (
     <div className="dd-root hud" aria-live="off">
@@ -95,14 +118,15 @@ export default function GameHUD() {
       <style>{HUD_CSS}</style>
       <FlashOverlay />
       <EdgeAlerts />
+      <BiomeBanner />
 
       <div className="hud-col hud-left">
         <div className="hud-card" aria-label={`Score ${Math.floor(score)}`}>
           <div className="hud-lab">Score</div>
           <Num className="hud-score dd-ts" style={{ display: 'block', fontWeight: 800 }}>{fmt(score)}</Num>
         </div>
-        <div className="hud-chip" style={{ color: UI.gold, borderColor: 'rgba(255,210,62,.5)' }} aria-label={`Gems ${gems}`}>
-          <Icon name="gem" size={16} /><Num style={{ fontSize: 16 }}>{fmt(gems)}</Num><span className="hud-t">Gems</span>
+        <div ref={gemRef} className="hud-chip" data-hud-gems="" style={{ color: UI.gold, borderColor: 'rgba(255,210,62,.5)' }} aria-label={`Gems ${gems}`}>
+          <HIcon name="gem" s={16} /><Num style={{ fontSize: U(16) }}>{fmt(gems)}</Num><span className="hud-t">Gems</span>
         </div>
         <Combo />
         <Heat />
@@ -110,11 +134,8 @@ export default function GameHUD() {
       </div>
 
       <div className="hud-col hud-right">
-        <div className="hud-row" style={{ alignItems: 'flex-start', gap: 8 }}>
-          <div className="hud-card" style={{ textAlign: 'right' }} aria-label={`Depth ${Math.floor(depth)} metres, ${biomeName(depth)}`}>
-            <div className="hud-biome dd-ts" style={{ whiteSpace: 'nowrap' }}>{biomeName(depth)}</div>
-            <Num className="hud-depth dd-ts" style={{ display: 'block', fontWeight: 800 }}>{fmt(depth)}<span style={{ fontSize: '.55em', marginLeft: 2, opacity: .8 }}>m</span></Num>
-          </div>
+        <div className="hud-row" style={{ alignItems: 'flex-start', gap: U(8) }}>
+          <DepthCard depth={depth} />
           <div style={{ pointerEvents: 'auto' }}>
             <IconButton small variant="ghost" icon="pause" label="Pause (Esc)" tabIndex={-1} onClick={() => useGameStore.getState().togglePause()} />
           </div>
@@ -131,6 +152,80 @@ export default function GameHUD() {
 
 /* ------------------------------------------------------------------ */
 
+/** Icon scaled by the HUD unit. */
+function HIcon({ name, s, style }: { name: IconName; s: number; style?: CSSProperties }) {
+  return <Icon name={name} size={s} style={{ width: hu(s), height: hu(s), ...style }} />;
+}
+
+function DepthCard({ depth }: { depth: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Every 100 m: a soft pulse on the depth readout + a light tick (no banner, nothing over the shaft).
+  useEffect(() => {
+    const on = (e: Event) => {
+      const el = ref.current;
+      const d = (e as CustomEvent<{ depth: number }>).detail?.depth ?? 0;
+      haptics.tick();
+      announce(`${d} metres`);
+      if (!el || typeof el.animate !== 'function') return;
+      const rm = document.documentElement.dataset.rm === '1' || document.documentElement.dataset.rf === '1';
+      el.animate(
+        rm
+          ? [{ borderColor: 'rgba(255,214,150,.22)' }, { borderColor: 'rgba(255,233,168,.95)' }, { borderColor: 'rgba(255,214,150,.22)' }]
+          : [{ boxShadow: '0 0 0 0 rgba(255,233,168,0)', transform: 'scale(1)' }, { boxShadow: '0 0 0 6px rgba(255,233,168,.45)', transform: 'scale(1.06)', offset: 0.3 }, { boxShadow: '0 0 0 0 rgba(255,233,168,0)', transform: 'scale(1)' }],
+        { duration: rm ? 900 : 700, easing: 'ease-out' },
+      );
+    };
+    window.addEventListener(MILESTONE_EVENT, on);
+    return () => window.removeEventListener(MILESTONE_EVENT, on);
+  }, []);
+  return (
+    <div ref={ref} className="hud-card" style={{ textAlign: 'right' }} aria-label={`Depth ${Math.floor(depth)} metres, ${biomeName(depth)}`}>
+      <div className="hud-biome dd-ts" style={{ whiteSpace: 'nowrap' }}>{biomeName(depth)}</div>
+      <Num className="hud-depth dd-ts" style={{ display: 'block', fontWeight: 800 }}>{fmt(depth)}<span style={{ fontSize: '.55em', marginLeft: 2, opacity: .8 }}>m</span></Num>
+    </div>
+  );
+}
+
+const BANNER_MS = 1800;
+
+/** "Stone Caverns" etc. for ~1.8 s when the player first crosses into a new biome. Upper third, semi-transparent, no input. */
+function BiomeBanner() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [arrival, setArrival] = useState<(BiomeArrival & { key: number }) | null>(null);
+  useEffect(() => {
+    let k = 0;
+    return onBiomeArrival((d) => {
+      setArrival({ ...d, key: ++k });
+      announce(`Entering ${d.name}`);
+    });
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!arrival || !el || typeof el.animate !== 'function') return;
+    const rm = document.documentElement.dataset.rm === '1';
+    const frames: Keyframe[] = rm
+      ? [{ opacity: 0 }, { opacity: 0.88, offset: 0.2 }, { opacity: 0.88, offset: 0.8 }, { opacity: 0 }]
+      : [
+          { opacity: 0, transform: 'translateY(-10px) scale(1.12)' },
+          { opacity: 0.9, transform: 'none', offset: 0.18 },
+          { opacity: 0.9, transform: 'none', offset: 0.75 },
+          { opacity: 0, transform: 'translateY(6px)' },
+        ];
+    const a = el.animate(frames, { duration: BANNER_MS, easing: 'ease-out', fill: 'both' });
+    const t = setTimeout(() => setArrival(null), BANNER_MS + 50);
+    return () => { a.cancel(); clearTimeout(t); };
+  }, [arrival]);
+  if (!arrival) return null;
+  const palette = BIOMES.find((b) => b.id === arrival.id);
+  return (
+    <div ref={ref} className="hud-biome-banner" style={{ ['--c' as string]: palette?.accent ?? '#ffd36a' }} aria-hidden="true">
+      <span className="hud-bb-k">Now entering</span>
+      <span className="hud-bb-n">{arrival.name}</span>
+      <span className="hud-bb-r" />
+    </div>
+  );
+}
+
 function Combo() {
   const combo = useGameStore((s) => s.combo);
   const multiplier = useGameStore((s) => s.multiplier);
@@ -142,19 +237,19 @@ function Combo() {
   const low = pct < 0.3;
   const color = hot ? '#ff7a4a' : UI.ember;
   return (
-    <div className="hud-card" style={{ minWidth: 96, borderColor: low ? 'rgba(255,100,70,.8)' : hot ? 'rgba(255,138,60,.7)' : undefined, boxShadow: hot ? '0 0 18px rgba(255,138,60,.35)' : undefined }}
+    <div className="hud-card" style={{ minWidth: hu(96), borderColor: low ? 'rgba(255,100,70,.8)' : hot ? 'rgba(255,138,60,.7)' : undefined, boxShadow: hot ? '0 0 18px rgba(255,138,60,.35)' : undefined }}
       role="img" aria-label={`Combo ${combo}, multiplier ${multiplier.toFixed(1)}${low ? ', running out' : ''}`}>
-      <div className="hud-row" style={{ alignItems: 'baseline', gap: 8 }}>
-        <span key={combo} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color, animation: 'hud-pop .22s ease-out', transformOrigin: 'left center' }}>
-          {hot && <Icon name="flame" size={Math.round(size * 0.8)} />}
-          <Num className="dd-ts" style={{ fontSize: size, fontWeight: 800, lineHeight: 1 }}>x{multiplier.toFixed(1)}</Num>
+      <div className="hud-row" style={{ alignItems: 'baseline', gap: U(8) }}>
+        <span key={combo} style={{ display: 'inline-flex', alignItems: 'center', gap: U(3), color, animation: 'hud-pop .22s ease-out', transformOrigin: 'left center' }}>
+          {hot && <HIcon name="flame" s={Math.round(size * 0.8)} />}
+          <Num className="dd-ts" style={{ fontSize: U(size), fontWeight: 800, lineHeight: 1 }}>x{multiplier.toFixed(1)}</Num>
         </span>
-        <span className="hud-lab" style={{ whiteSpace: 'nowrap' }}>Combo <Num style={{ fontSize: 12, color: UI.ink }}>{combo}</Num></span>
+        <span className="hud-lab" style={{ whiteSpace: 'nowrap' }}>Combo <Num style={{ fontSize: U(12), color: UI.ink }}>{combo}</Num></span>
       </div>
-      <div style={{ marginTop: 5, height: 6, borderRadius: 3, background: 'rgba(255,255,255,.14)', overflow: 'hidden' }}>
+      <div style={{ marginTop: U(5), height: U(6), borderRadius: 3, background: 'rgba(255,255,255,.14)', overflow: 'hidden' }}>
         <div className="hud-bar-fill" style={{ width: `${pct * 100}%`, height: '100%', borderRadius: 3, background: low ? 'linear-gradient(90deg,#ff4433,#ff7744)' : 'linear-gradient(90deg,#ff9a2e,#ffd36a)' }} />
       </div>
-      {low && <div className="hud-lab" style={{ marginTop: 3, color: '#ff9a86' }}>Running out</div>}
+      {low && <div className="hud-lab" style={{ marginTop: U(3), color: '#ff9a86' }}>Running out</div>}
     </div>
   );
 }
@@ -164,15 +259,17 @@ function Heat() {
   if (heat <= 0) return null;
   const hot = heat > 0.7;
   return (
-    <div className="hud-card" role="img" aria-label={`Heat ${Math.round(heat * 100)} percent${hot ? ', overheating' : ''}`}
+    <div className="hud-card hud-heat" role="img" aria-label={`Heat ${Math.round(heat * 100)} percent${hot ? ', overheating' : ''}`}
       style={{ borderColor: hot ? 'rgba(255,60,30,.85)' : 'rgba(255,120,40,.4)', animation: hot ? 'hud-heat .5s ease-in-out infinite' : undefined }}>
-      <div className="hud-row" style={{ gap: 6 }}>
-        <Icon name="flame" size={16} style={{ color: hot ? '#ff6a4c' : '#ffb028' }} />
+      <div className="hud-row" style={{ gap: U(6) }}>
+        <HIcon name={hot ? 'warning' : 'flame'} s={16} style={{ color: hot ? '#ff6a4c' : '#ffb028' }} />
         <span className="hud-lab" style={{ color: hot ? '#ff9a86' : UI.inkDim }}>{hot ? 'Overheat' : 'Heat'}</span>
-        <Num style={{ fontSize: 12, marginLeft: 'auto' }}>{Math.round(Math.min(1, heat) * 100)}%</Num>
+        <Num style={{ fontSize: U(12), marginLeft: 'auto' }}>{Math.round(Math.min(1, heat) * 100)}%</Num>
       </div>
-      <div style={{ marginTop: 4, width: 96, maxWidth: '100%', height: 7, background: 'rgba(255,255,255,.14)', borderRadius: 4, overflow: 'hidden' }}>
+      <div style={{ marginTop: U(4), width: hu(96), maxWidth: '100%', height: U(7), background: 'rgba(255,255,255,.14)', borderRadius: 4, overflow: 'hidden', position: 'relative' }}>
         <div className="hud-bar-fill" style={{ width: `${Math.min(1, heat) * 100}%`, height: '100%', background: 'linear-gradient(90deg,#ffb028,#ff5a1f 60%,#e01818)' }} />
+        {/* a fixed tick at the 70% overheat threshold: readable without colour */}
+        <i style={{ position: 'absolute', left: '70%', top: 0, bottom: 0, width: 2, background: 'rgba(255,255,255,.75)' }} />
       </div>
     </div>
   );
@@ -185,13 +282,13 @@ function RunChips() {
   if (runMode !== 'daily' && revivesLeft <= 0 && !invulnerable) return null;
   return (
     <div className="hud-tray">
-      {runMode === 'daily' && <span className="hud-chip" style={{ color: UI.cool, borderColor: 'rgba(127,216,255,.5)' }}><Icon name="calendar" size={15} /><span className="hud-t">Daily</span><span className="dd-sr">Daily challenge</span></span>}
+      {runMode === 'daily' && <span className="hud-chip" style={{ color: UI.cool, borderColor: 'rgba(127,216,255,.5)' }}><HIcon name="calendar" s={15} /><span className="hud-t">Daily</span><span className="dd-sr">Daily challenge</span></span>}
       {revivesLeft > 0 && (
         <span className="hud-chip" style={{ color: '#ff8a9a', borderColor: 'rgba(255,122,138,.5)' }} aria-label={`${revivesLeft} revive left`}>
-          <Icon name="revive" size={16} /><Num style={{ fontSize: 13 }}>x{revivesLeft}</Num><span className="hud-t">Revive</span>
+          <HIcon name="revive" s={16} /><Num style={{ fontSize: U(13) }}>x{revivesLeft}</Num><span className="hud-t">Revive</span>
         </span>
       )}
-      {invulnerable && <span className="hud-chip" style={{ color: '#ffe9a8', borderColor: 'rgba(255,233,168,.55)' }}><Icon name="shield" size={15} /><span className="hud-t">Invulnerable</span><span className="dd-sr">Invulnerable</span></span>}
+      {invulnerable && <span className="hud-chip" style={{ color: '#ffe9a8', borderColor: 'rgba(255,233,168,.55)' }}><HIcon name="shield" s={15} /><span className="hud-t">Invulnerable</span><span className="dd-sr">Invulnerable</span></span>}
     </div>
   );
 }
@@ -202,6 +299,7 @@ function RadialChip({ icon, color, label, timer, id }: { icon: IconName; color: 
   const max = useRef(0);
   if (timer > max.current) max.current = timer;
   const frac = max.current > 0 ? Math.min(1, timer / max.current) : 0;
+  // SVG in a 40-unit box scaled by the HUD unit.
   const size = 40;
   const r = 17;
   const c = 2 * Math.PI * r;
@@ -209,15 +307,15 @@ function RadialChip({ icon, color, label, timer, id }: { icon: IconName; color: 
   const secs = timer >= 100 ? '99+' : String(Math.ceil(timer));
   return (
     <div className={`hud-pu hud-pu--${id} ${low ? 'hud-pu--low' : ''}`} role="img" aria-label={`${label} ${Math.ceil(timer)} seconds left`}>
-      <div style={{ position: 'relative', width: size, height: size, display: 'grid', placeItems: 'center', color }}>
-        <svg width={size} height={size} style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }} aria-hidden="true">
+      <div style={{ position: 'relative', width: hu(size), height: hu(size), display: 'grid', placeItems: 'center', color }}>
+        <svg viewBox={`0 0 ${size} ${size}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'rotate(-90deg)' }} aria-hidden="true">
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.16)" strokeWidth={4} />
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={4} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} />
         </svg>
-        <Icon name={icon} size={18} />
+        <HIcon name={icon} s={18} />
       </div>
       <span className="hud-t" style={{ color }}>{label}</span>
-      <Num style={{ fontSize: 14, minWidth: 20, textAlign: 'right' }} className="dd-ts">{secs}s</Num>
+      <Num style={{ fontSize: U(14), minWidth: hu(20), textAlign: 'right' }} className="dd-ts">{secs}s</Num>
     </div>
   );
 }
@@ -255,9 +353,9 @@ function EventBanner({ pending, active }: { pending: GameEvent; active: GameEven
         const i = EVENT_INFO[pending];
         return (
           <div key={pending} className="hud-banner hud-banner--warn" style={{ ['--c' as string]: i.color }} role="status">
-            <div className="hud-lab" style={{ color: '#ffb0a0', display: 'flex', alignItems: 'center', gap: 5 }}><Icon name="warning" size={13} />Warning</div>
-            <div className="hud-banner-t"><Icon name={i.icon} size={17} />{i.label}</div>
-            <div className="hud-lab" style={{ color: UI.ink }}>Incoming <Num style={{ fontSize: 13 }}>{warningLeft.toFixed(1)}s</Num></div>
+            <div className="hud-lab" style={{ color: '#ffb0a0', display: 'flex', alignItems: 'center', gap: U(5) }}><HIcon name="warning" s={13} />Warning</div>
+            <div className="hud-banner-t"><HIcon name={i.icon} s={17} />{i.label}</div>
+            <div className="hud-lab" style={{ color: UI.ink }}>Incoming <Num style={{ fontSize: U(13) }}>{warningLeft.toFixed(1)}s</Num></div>
           </div>
         );
       })()}
@@ -266,12 +364,12 @@ function EventBanner({ pending, active }: { pending: GameEvent; active: GameEven
         const frac = total.current > 0 ? Math.min(1, timeLeft / total.current) : 0;
         return (
           <div key={active} className="hud-banner" style={{ ['--c' as string]: i.color }}>
-            <div className="hud-banner-t"><Icon name={i.icon} size={17} />{i.label}</div>
-            <div className="hud-row" style={{ gap: 6 }}>
-              <div style={{ flex: 1, height: 5, borderRadius: 3, background: 'rgba(255,255,255,.16)', overflow: 'hidden' }}>
-                <div style={{ width: `${frac * 100}%`, height: '100%', background: i.color }} />
+            <div className="hud-banner-t"><HIcon name={i.icon} s={17} />{i.label}</div>
+            <div className="hud-row" style={{ gap: U(6) }}>
+              <div style={{ flex: 1, height: U(5), borderRadius: 3, background: 'rgba(255,255,255,.16)', overflow: 'hidden' }}>
+                <div className="hud-bar-fill" style={{ width: `${frac * 100}%`, height: '100%', background: i.color }} />
               </div>
-              <Num style={{ fontSize: 13 }}>{Math.ceil(timeLeft)}s</Num>
+              <Num style={{ fontSize: U(13) }}>{Math.ceil(timeLeft)}s</Num>
             </div>
           </div>
         );
@@ -287,7 +385,7 @@ function DashIndicator() {
   return (
     <div className="hud-bottom">
       <DashRing ready={1 - pct} size={46} stroke={4} />
-      <span className="hud-lab dd-ts" style={{ fontSize: 11, color: pct > 0 ? UI.inkDim : UI.cool }}>{pct > 0 ? 'Recharging' : `Dash${key ? ` · ${getKeyLabel(key)}` : ''}`}</span>
+      <span className="hud-lab dd-ts" style={{ fontSize: U(11), color: pct > 0 ? UI.inkDim : UI.cool }}>{pct > 0 ? 'Recharging' : `Dash${key ? ` · ${getKeyLabel(key)}` : ''}`}</span>
     </div>
   );
 }
@@ -327,7 +425,7 @@ function ScorePopups() {
         const d = POPUP[p.reason];
         return (
           <div key={p.id} className="hud-pop-i" style={{ color: d.color, marginLeft: (p.id % 3) * 10 }}>
-            {d.icon && <Icon name={d.icon} size={16} />}
+            {d.icon && <HIcon name={d.icon} s={16} />}
             {d.label && <span style={{ fontFamily: "'Pirata One','Inter',sans-serif", fontWeight: 400, fontSize: '.8em', letterSpacing: '.08em', textTransform: 'uppercase' }}>{d.label}</span>}
             <Num style={{ fontWeight: 800 }}>+{p.points}</Num>
           </div>

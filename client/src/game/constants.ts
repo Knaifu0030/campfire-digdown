@@ -161,15 +161,20 @@ export const GEN_DIFFICULTY_SCALE = 400;
 /**
  * Late game: difficulty() saturates near 1 by row ~1000, so past GEN_LATE_START_ROW
  * a second ramp (0..1 over GEN_LATE_RAMP_ROWS rows, see lateRamp in sim/gen/difficulty.ts)
- * keeps the background hazard pass ("grit") rising for top players: its per-row cap
- * grows by up to GEN_LATE_GRIT_EXTRA_CAP rocks, its rate by up to x(1 + GEN_LATE_GRIT_BOOST),
- * and patterns without their own grit get up to GEN_LATE_GRIT_BASE.
+ * keeps it rising for top players: difficulty() gains up to +GEN_LATE_DIFF_BONUS (so it
+ * ends near 1 + bonus instead of 1), and the background hazard pass ("grit") gets a
+ * per-row cap up to GEN_LATE_GRIT_EXTRA_CAP rocks higher, a rate up to
+ * x(1 + GEN_LATE_GRIT_BOOST), and up to GEN_LATE_GRIT_BASE on patterns without their own grit;
+ * fewer intense chunks are followed by a forced breather (GEN_LATE_BREATHER_HEAT).
  */
 export const GEN_LATE_START_ROW = 1000;
-export const GEN_LATE_RAMP_ROWS = 1000;
-export const GEN_LATE_GRIT_EXTRA_CAP = 1;
-export const GEN_LATE_GRIT_BOOST = 0.8;
-export const GEN_LATE_GRIT_BASE = 0.15;
+export const GEN_LATE_RAMP_ROWS = 500;
+export const GEN_LATE_DIFF_BONUS = 0.6;
+export const GEN_LATE_GRIT_EXTRA_CAP = 2;
+export const GEN_LATE_GRIT_BOOST = 1.5;
+export const GEN_LATE_GRIT_BASE = 0.3;
+/** Late game: the heat that forces a breather after a chunk rises by up to this much (see intenseHeat in sim/gen/generator.ts). */
+export const GEN_LATE_BREATHER_HEAT = 0.3;
 /** Powerup alcoves become likely after this many rows without a powerup... */
 export const GEN_POWERUP_SOFT_GAP = 45;
 /** ...and a powerup is forced onto the safe path after this many. */

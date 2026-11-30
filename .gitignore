@@ -13,3 +13,4 @@ tools/balance/out/
 *.keystore
 *.jks
 android/local.properties
+.claude/worktrees/

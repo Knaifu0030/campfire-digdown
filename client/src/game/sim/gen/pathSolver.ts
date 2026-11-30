@@ -44,8 +44,11 @@ export function solvePath(c: Chunk, st: PathState, rng: Rng): boolean {
 
   cost.fill(Infinity, 0, (n + 1) * STATES);
   const prevRow = c.startRow - 1;
+  // Rows-since-dash only matters up to the spacing at the chunk's last row (minDashSpacing is
+  // non-decreasing), so states above it are equivalent: cap there to keep the DP small.
+  const dCap = Math.min(D_CAP, minDashSpacing(c.startRow + n - 1));
   const s0 = Math.min(S_CAP, prevRow - st.lastShiftRow);
-  const d0 = Math.min(D_CAP, prevRow - st.lastDashRow);
+  const d0 = Math.min(dCap, prevRow - st.lastDashRow);
   cost[idx(st.lane, Math.max(0, s0), Math.max(0, d0))] = 0;
 
   for (let r = 0; r < n; r++) {
@@ -57,7 +60,7 @@ export function solvePath(c: Chunk, st: PathState, rng: Rng): boolean {
     const nbase = (r + 1) * STATES;
     for (let lane = 0; lane < LANE_COUNT; lane++) {
       for (let s = 0; s < S_N; s++) {
-        for (let d = 0; d < D_N; d++) {
+        for (let d = 0; d <= dCap; d++) {
           const k = idx(lane, s, d);
           const cur = cost[base + k];
           if (cur === Infinity) continue;
@@ -67,7 +70,7 @@ export function solvePath(c: Chunk, st: PathState, rng: Rng): boolean {
             if (shift && s + 1 < gap) continue;
             const t = c.cells[r * LANE_COUNT + nl];
             let nd: number;
-            if (!isLethal(t)) nd = Math.min(D_CAP, d + 1);
+            if (!isLethal(t)) nd = Math.min(dCap, d + 1);
             else if (t === BlockType.CRACKED && dashOk && d + 1 >= dashGap) nd = 0;
             else continue;
             const ns = shift ? 0 : Math.min(S_CAP, s + 1);

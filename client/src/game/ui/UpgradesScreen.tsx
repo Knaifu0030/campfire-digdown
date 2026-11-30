@@ -56,17 +56,17 @@ export default function UpgradesScreen({ onBack }: { onBack: () => void }) {
                     <Icon name={ICONS[id]} size={26} />
                   </div>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="dd-display" style={{ fontSize: 24, lineHeight: 1.1 }}>{d.name}</div>
+                    <div className="dd-display" style={{ fontSize: '1.5rem', lineHeight: 1.1 }}>{d.name}</div>
                     <div style={{ marginTop: 6 }}>
                       <span key={`${id}-${level}`} className={just ? 'dd-pop' : ''} style={{ display: 'inline-block' }}><Pips level={level} max={d.maxLevel} /></span>
                     </div>
                   </div>
                 </div>
-                <div style={{ fontSize: 13.5, lineHeight: 1.4, color: UI.inkDim }}>{d.description}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, flexWrap: 'wrap' }}>
+                <div style={{ fontSize: '0.8438rem', lineHeight: 1.4, color: UI.inkDim }}>{d.description}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '1rem', flexWrap: 'wrap' }}>
                   <Num>{d.formatEffect(level)}</Num>
                   {maxed ? (
-                    <span style={{ color: UI.good, fontSize: 14, letterSpacing: '.14em' }} className="dd-label">MAX</span>
+                    <span style={{ color: UI.good, fontSize: '0.875rem', letterSpacing: '.14em' }} className="dd-label">MAX</span>
                   ) : (
                     <>
                       <span className="dd-dim">→</span>
@@ -81,7 +81,7 @@ export default function UpgradesScreen({ onBack }: { onBack: () => void }) {
                   title={maxed ? 'Fully upgraded' : missing ? `Need ${fmt(missing)} more gems` : undefined}
                   aria-label={maxed ? `${d.name} maxed` : `Buy ${d.name} level ${level + 1} for ${cost} gems`}
                 >
-                  {maxed ? (<><Icon name="check" size={20} /> Maxed</>) : can ? (<>Buy <GemAmount value={cost} /></>) : (<><GemAmount value={cost} /> <span style={{ fontSize: 14 }}>· need <Num>{fmt(missing)}</Num> more</span></>)}
+                  {maxed ? (<><Icon name="check" size={20} /> Maxed</>) : can ? (<>Buy <GemAmount value={cost} /></>) : (<><GemAmount value={cost} /> <span style={{ fontSize: '0.875rem' }}>· need <Num>{fmt(missing)}</Num> more</span></>)}
                 </Button>
               </Panel>
             );
