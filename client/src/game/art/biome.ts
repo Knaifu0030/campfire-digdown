@@ -33,7 +33,8 @@ export interface BiomeBlend {
 type ColorKey = 'soft' | 'softAlt' | 'hard' | 'hardRim' | 'wall' | 'wallAccent' | 'background' | 'fog' | 'ambient' | 'key' | 'accent';
 const COLOR_KEYS: ColorKey[] = ['soft', 'softAlt', 'hard', 'hardRim', 'wall', 'wallAccent', 'background', 'fog', 'ambient', 'key', 'accent'];
 
-const LINEAR = BIOMES.map((b) => {
+/** Linear-space colours of each biome, unblended. */
+export const BIOME_COLORS = BIOMES.map((b) => {
   const o = {} as Record<ColorKey, THREE.Color>;
   for (const k of COLOR_KEYS) o[k] = new THREE.Color(b[k]);
   return o;
@@ -70,8 +71,8 @@ export function getBiomeBlend(depth: number, out: BiomeBlend = shared): BiomeBle
   out.t = t;
   out.index = t > 0.5 ? to : from;
   out.id = BIOMES[out.index].id;
-  const A = LINEAR[from];
-  const B = LINEAR[to];
+  const A = BIOME_COLORS[from];
+  const B = BIOME_COLORS[to];
   for (const k of COLOR_KEYS) out[k].lerpColors(A[k], B[k], t);
   const pa = BIOMES[from];
   const pb = BIOMES[to];
@@ -80,4 +81,13 @@ export function getBiomeBlend(depth: number, out: BiomeBlend = shared): BiomeBle
   out.ambientIntensity = pa.ambientIntensity + (pb.ambientIntensity - pa.ambientIntensity) * t;
   out.keyIntensity = pa.keyIntensity + (pb.keyIntensity - pa.keyIntensity) * t;
   return out;
+}
+
+/**
+ * Pick one side of the blend per object (r in 0..1): during a transition each
+ * block/prop takes the 'from' or 'to' biome colour with probability t, so the
+ * seam is a speckled mix of pure palette colours rather than a muddy average.
+ */
+export function pickBiome(b: BiomeBlend, r: number): number {
+  return r < b.t ? b.to : b.from;
 }

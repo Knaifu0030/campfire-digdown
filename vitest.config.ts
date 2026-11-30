@@ -14,6 +14,7 @@ export default defineConfig({
       "client/src/game/sim/__tests__/**/*.test.ts",
       "client/src/game/__tests__/**/*.test.ts",
       "client/src/game/meta/__tests__/**/*.test.ts",
+      "client/src/game/audio/__tests__/**/*.test.ts",
     ],
   },
 });

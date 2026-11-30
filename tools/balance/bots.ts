@@ -23,7 +23,7 @@
  * first), then gems/powerups/combo cells give negative cost, presses a small positive cost.
  */
 import { BlockType, LANE_COUNT, ROW_SPACING, DASH_DURATION, DASH_SPEED_MULT } from '../../client/src/game/constants';
-import type { SimInput, SimState } from '../../client/src/game/sim/simulation';
+import { effectiveDashCooldown, type SimInput, type SimState } from '../../client/src/game/sim/simulation';
 import { Rng } from '../../client/src/game/sim/rng';
 
 const B = BlockType;
@@ -36,6 +36,10 @@ const LAVA_COST = 45;
 const MOVE_COST = 0.25;
 const MAX_H = 14;
 const MAX_S = 9;
+const MAX_D = 14;
+const SQUEEZE_COST = 0.5;
+/** Seconds after the press at which the bot aims to cross the cracked row (dash lasts 0.3 s). */
+const DASH_LEAD = 0.1;
 
 export interface BotProfile {
   name: string;
@@ -46,8 +50,12 @@ export interface BotProfile {
   /** Rows the bot plans over (<= 12). */
   lookahead: number;
   greed: number;
+  /** Weight of the penalty for ending the planned stretch in a squeezed lane (corridors, walls). */
+  prudence: number;
   powerupGreed: number;
   dashSkill: number;
+  /** Smash cracked rock that is not a forced wall (for points) when the dash is comfortably ready. */
+  voluntaryDash: boolean;
   dashJitter: number;
   lavaBlind: number;
 }
@@ -55,19 +63,19 @@ export interface BotProfile {
 export const PROFILES: Record<string, BotProfile> = {
   novice: {
     name: 'novice', reactionDelay: 0.30, minActionInterval: 0.22, mistakeRate: 0.10, timingJitter: 0.06,
-    lookahead: 8, greed: 0.45, powerupGreed: 0.6, dashSkill: 0.75, dashJitter: 0.07, lavaBlind: 0.2,
+    lookahead: 8, greed: 0.45, prudence: 0.3, powerupGreed: 0.6, dashSkill: 0.75, voluntaryDash: false, dashJitter: 0.07, lavaBlind: 0.2,
   },
   average: {
     name: 'average', reactionDelay: 0.20, minActionInterval: 0.15, mistakeRate: 0.04, timingJitter: 0.035,
-    lookahead: 10, greed: 1.0, powerupGreed: 1.0, dashSkill: 0.93, dashJitter: 0.04, lavaBlind: 0.06,
+    lookahead: 10, greed: 1.0, prudence: 0.6, powerupGreed: 1.0, dashSkill: 0.93, voluntaryDash: true, dashJitter: 0.04, lavaBlind: 0.06,
   },
   expert: {
     name: 'expert', reactionDelay: 0.13, minActionInterval: 0.10, mistakeRate: 0.012, timingJitter: 0.015,
-    lookahead: 12, greed: 1.8, powerupGreed: 1.4, dashSkill: 0.99, dashJitter: 0.02, lavaBlind: 0.01,
+    lookahead: 12, greed: 1.8, prudence: 1.0, powerupGreed: 1.4, dashSkill: 0.99, voluntaryDash: true, dashJitter: 0.02, lavaBlind: 0.01,
   },
   perfect: {
     name: 'perfect', reactionDelay: 0, minActionInterval: 1 / 120, mistakeRate: 0, timingJitter: 0,
-    lookahead: 12, greed: 1.8, powerupGreed: 1.4, dashSkill: 1, dashJitter: 0, lavaBlind: 0,
+    lookahead: 12, greed: 0.4, prudence: 2.0, powerupGreed: 1.2, dashSkill: 1, voluntaryDash: false, dashJitter: 0, lavaBlind: 0,
   },
 };
 
@@ -98,20 +106,23 @@ export class Bot {
   private fireAt = 0;
   // dash target (row of a cracked cell the plan crosses) and its press distance in rows
   private dashRow = -1;
-  private dashPressDist = 0;
+  private dashPressNoise = 0;
   // speed history (for the reaction-delay-old estimate)
   private readonly histT = new Float64Array(HIST);
   private readonly histV = new Float64Array(HIST);
   private histN = 0;
 
+  debug: ((msg: string) => void) | null = null;
   /** Debug counters. */
   decisions = 0;
   mistakes = 0;
 
   // DP buffers
-  private readonly V = new Float32Array((MAX_H + 2) * L * (MAX_S + 1) * 2);
-  private readonly pol = new Int8Array((MAX_H + 2) * L * (MAX_S + 1) * 2);
+  private readonly V = new Float32Array((MAX_H + 2) * L * (MAX_S + 1) * 2 * (MAX_D + 1));
+  private readonly pol = new Int8Array((MAX_H + 2) * L * (MAX_S + 1) * 2 * (MAX_D + 1));
   private readonly rowType = new Int8Array(MAX_H * L);
+  private readonly rowSqueeze = new Float32Array(MAX_H * L);
+  private readonly rowWall = new Uint8Array(MAX_H);
   private readonly rowGem = new Uint8Array((MAX_H + 1) * L);
 
   constructor(profile: BotProfile, seed: number) {
@@ -172,10 +183,14 @@ export class Bot {
     }
 
     // --- dash press
-    if (this.dashRow >= 0 && !p.dashActive && p.dashCooldown <= 0 && t - this.lastInputT >= -1) {
+    if (this.dashRow >= 0 && !p.dashActive && p.dashCooldown <= 0) {
       const rowf = -p.y / ROW_SPACING;
       const dist = this.dashRow - rowf;
-      if (dist <= this.dashPressDist && dist > -0.2) {
+      // press when the target is half a dash-length away (current speed), shifted by this decision's timing error
+      const vNow = this.estimateSpeed(state);
+      // press so the cell is crossed DASH_LEAD seconds into the dash (dash covers 3.2x speed)
+      const pressDist = Math.max(0.2, (DASH_LEAD + this.dashPressNoise) * DASH_SPEED_MULT * vNow);
+      if (dist <= pressDist && dist > -0.2) {
         inp.dash = true;
         this.dashRow = -1;
       }
@@ -200,59 +215,101 @@ export class Bot {
     const p = state.player;
     const rowf = -p.y / ROW_SPACING;
     const v = this.estimateSpeed(state);
-    const vNow = Math.max(0.5, p.speed) / ROW_SPACING;
     const D = prof.reactionDelay;
-    const H = Math.max(2, Math.min(MAX_H, prof.lookahead, Math.floor(VISIBLE_ROWS - v * D - 0.0)));
+    const H = Math.max(2, Math.min(MAX_H, prof.lookahead, Math.floor(VISIBLE_ROWS - v * D)));
     const gneed = Math.max(1, Math.min(MAX_S, Math.ceil(v * prof.minActionInterval - 1e-9)));
     const S = gneed;
     const SN = S + 1;
     const eT = Math.max(0, state.time - this.lastInputT);
-    const sRoot = Math.min(S, Math.floor(eT * v + 0.5));
+    const first = c + 1;
+
+    // Earliest DP step j* at which a press is physically possible (time since the last press vs minActionInterval).
+    const tWin = Math.max(0, first - rowf) / v;
+    let jStar = 0;
+    if (eT + 0.7 * tWin < prof.minActionInterval - 1e-9) {
+      jStar = 1;
+      while (jStar < S && eT + (jStar - 1) / v + tWin < prof.minActionInterval - 1e-9) jStar++;
+    }
+    const sRoot = Math.max(0, S - jStar);
 
     // ---- load the visible rows
-    const first = c + 1;
+    let hasCracked = false;
     for (let j = 0; j < H; j++) {
-      for (let l = 0; l < L; l++) this.rowType[j * L + l] = this.perceive(state, l, first + j);
+      for (let l = 0; l < L; l++) {
+        const t = this.perceive(state, l, first + j);
+        this.rowType[j * L + l] = t;
+        if (t === B.CRACKED) hasCracked = true;
+      }
+      let wall = 1;
+      for (let l = 0; l < L; l++) {
+        const t = this.rowType[j * L + l];
+        if (t !== B.HARD && t !== B.CRACKED) { wall = 0; break; }
+      }
+      this.rowWall[j] = wall;
+      // squeeze: neighbours (or the shaft wall) that are lethal on this row
+      for (let l = 0; l < L; l++) {
+        let n = 0;
+        for (let nb = l - 1; nb <= l + 1; nb += 2) {
+          if (nb < 0 || nb >= L) n++;
+          else {
+            const t = this.rowType[j * L + nb];
+            if (t === B.HARD || t === B.CRACKED || t === B.LAVA) n++;
+          }
+        }
+        this.rowSqueeze[j * L + l] = n === 2 ? 1 : n === 1 ? 0.2 : 0;
+      }
     }
-    for (let j = 0; j <= H; j++) {
-      for (let l = 0; l < L; l++) this.rowGem[j * L + l] = this.rowType[j * L + l] === B.GEM && j < H ? 1 : 0;
+    for (let j = 0; j < H; j++) {
+      for (let l = 0; l < L; l++) this.rowGem[j * L + l] = this.rowType[j * L + l] === B.GEM ? 1 : 0;
     }
     // gems one row beyond the horizon are also visible (row first+H)
     for (let l = 0; l < L; l++) this.rowGem[H * L + l] = this.perceive(state, l, first + H) === B.GEM ? 1 : 0;
 
-    const drillT = p.powerups?.drill ?? 0;
     const sPow = state.powerups;
     const drill = sPow.drill;
     const shieldT = sPow.shield;
     const cd = p.dashCooldown;
     const heatOk = p.heat < 0.4;
 
-    // ---- terminal
-    const stride2 = SN * 2;
-    const base = (j: number) => j * L * stride2;
+    // dash readiness dimension: rows until the dash can be pressed again (only tracked when cracked rock is in view)
+    const dmax = hasCracked ? Math.min(MAX_D, Math.max(1, Math.ceil(effCooldown(state) * v - 1e-9))) : 0;
+    const DN = dmax + 1;
+    const d0 = hasCracked ? Math.min(dmax, Math.max(0, Math.ceil(cd * v + DASH_LEAD * v - (first - rowf)))) : 0;
+
+    const stride = (SN * 2) * DN; // per lane
+    const base = (j: number) => j * L * stride;
+    const at = (j: number, l: number, s: number, sh: number, d: number) => base(j) + l * stride + (s * 2 + sh) * DN + d;
+
+    // ---- terminal: centre bias + penalty for ending in a squeezed lane (lethal/wall on both sides of the last rows)
+    const lethalLike = (t: number) => t === B.HARD || t === B.CRACKED || t === B.LAVA;
     for (let l = 0; l < L; l++) {
-      const tc = 0.08 * Math.abs(l - CENTER);
-      for (let s = 0; s < SN; s++) {
-        for (let sh = 0; sh < 2; sh++) this.V[base(H) + l * stride2 + s * 2 + sh] = tc;
+      let squeeze = 0;
+      for (let r = Math.max(0, H - 3); r < H; r++) {
+        for (let nb = l - 1; nb <= l + 1; nb += 2) {
+          if (nb < 0 || nb >= L || lethalLike(this.rowType[r * L + nb])) squeeze += 0.5;
+        }
       }
+      const tc = 0.08 * Math.abs(l - CENTER) + prof.prudence * squeeze;
+      for (let s = 0; s < SN; s++) for (let sh = 0; sh < 2; sh++) for (let d = 0; d < DN; d++) this.V[at(H, l, s, sh, d)] = tc;
     }
 
-    // cell entry cost; fills tmpSh. Hoisted as a closure-free inline function via arrow for clarity.
     const gemV = prof.greed;
     const puG = prof.powerupGreed;
     const crackedV = 1.0 * prof.greed;
     const tntV = 0.5 * prof.greed;
 
     let tmpSh = 0;
-    const enter = (j: number, nl: number, sh: number, move: boolean): number => {
+    let tmpD = 0;
+    /** Cost of entering (nl, row first+j) from a state with shield flag sh / dash-ready counter d. Sets tmpSh, tmpD. */
+    const enter = (j: number, nl: number, sh: number, d: number, move: boolean): number => {
       const k = first + j;
       const t = this.rowType[j * L + nl] as BlockType;
       const tReach = Math.max(0, (k - rowf) / v);
-      const drillOn = drill > tReach + 0.0;
+      const drillOn = drill > tReach;
       const shieldOn = sh === 0 && shieldT > tReach;
       tmpSh = sh;
-      let cost = (move ? MOVE_COST : 0) + 0.03 * Math.abs(nl - CENTER);
-      // gems: credit gem at (nl,k+1) (collected by the 'nearby' rule) and (nl,k) if we just arrived
+      tmpD = d > 0 ? d - 1 : 0;
+      let cost = (move ? MOVE_COST : 0) + 0.03 * Math.abs(nl - CENTER) + SQUEEZE_COST * prof.prudence * this.rowSqueeze[j * L + nl];
       if (this.rowGem[(j + 1) * L + nl]) cost -= gemV;
       if (move && this.rowGem[j * L + nl]) cost -= gemV;
       switch (t) {
@@ -262,9 +319,15 @@ export class Bot {
           break;
         case B.CRACKED: {
           if (drillOn) { cost -= crackedV; break; }
-          // dash feasible by then? (ready, or active long enough)
-          const dashing = p.dashActive && tReach <= p.dashTimer;
-          if (dashing || cd <= tReach) cost += 0.8 - crackedV;
+          const wall = this.rowWall[j] === 1;
+          if (!wall && !prof.voluntaryDash) { // treated as plain rock
+            if (shieldOn) { cost += SHIELD_COST; tmpSh = 1; } else cost += LETHAL;
+            break;
+          }
+          if (p.dashActive && tReach <= p.dashTimer) { cost += 0.8 - crackedV; break; } // already dashing: no new press
+          // a forced wall needs the dash as soon as it is ready; a voluntary smash wants 0.3 s of slack
+          const slack = wall ? 0 : 0.3;
+          if (d === 0 && (j > 0 || cd + slack <= tReach)) { cost += 0.8 - (wall ? 0 : crackedV); tmpD = dmax; }
           else if (shieldOn) { cost += SHIELD_COST; tmpSh = 1; } else cost += LETHAL;
           break;
         }
@@ -284,24 +347,25 @@ export class Bot {
 
     // ---- backward DP
     for (let j = H - 1; j >= 0; j--) {
-      const bj = base(j);
-      const bn = base(j + 1);
       for (let l = 0; l < L; l++) {
         for (let s = 0; s < SN; s++) {
           for (let sh = 0; sh < 2; sh++) {
-            let best = Infinity;
-            let bestNl = l;
-            for (let nl = l - 1; nl <= l + 1; nl++) {
-              if (nl < 0 || nl >= L) continue;
-              const move = nl !== l;
-              if (move && s < gneed) continue;
-              const cost = enter(j, nl, sh, move);
-              const s2 = move ? Math.min(S, 1) : Math.min(S, s + 1);
-              const tot = cost + this.V[bn + nl * stride2 + s2 * 2 + tmpSh];
-              if (tot < best) { best = tot; bestNl = nl; }
+            for (let d = 0; d < DN; d++) {
+              let best = Infinity;
+              let bestNl = l;
+              for (let nl = l - 1; nl <= l + 1; nl++) {
+                if (nl < 0 || nl >= L) continue;
+                const move = nl !== l;
+                if (move && s < gneed) continue;
+                const cost = enter(j, nl, sh, d, move);
+                const s2 = move ? Math.min(S, 1) : Math.min(S, s + 1);
+                const tot = cost + this.V[at(j + 1, nl, s2, tmpSh, tmpD)];
+                if (tot < best) { best = tot; bestNl = nl; }
+              }
+              const i = at(j, l, s, sh, d);
+              this.V[i] = best;
+              this.pol[i] = bestNl;
             }
-            this.V[bj + l * stride2 + s * 2 + sh] = best;
-            this.pol[bj + l * stride2 + s * 2 + sh] = bestNl;
           }
         }
       }
@@ -310,17 +374,17 @@ export class Bot {
     // ---- root options for the next row
     const L0 = p.lane;
     const sh0 = shieldT > 0 ? 0 : 1;
-    const bn1 = base(1);
     const opts: { nl: number; q: number }[] = [];
     for (let nl = L0 - 1; nl <= L0 + 1; nl++) {
       if (nl < 0 || nl >= L) continue;
       const move = nl !== L0;
       if (move && sRoot < gneed) continue;
-      const cost = enter(0, nl, sh0, move);
+      const cost = enter(0, nl, sh0, d0, move);
       const s2 = move ? Math.min(S, 1) : Math.min(S, sRoot + 1);
-      opts.push({ nl, q: cost + this.V[bn1 + nl * stride2 + s2 * 2 + tmpSh] });
+      opts.push({ nl, q: cost + this.V[at(1, nl, s2, tmpSh, tmpD)] });
     }
     opts.sort((a, b) => a.q - b.q);
+    if (this.debug) this.debug(`c=${c} lane=${L0} v=${v.toFixed(2)} gneed=${gneed} sRoot=${sRoot} H=${H} d0=${d0} opts=${opts.map((o) => o.nl + ':' + o.q.toFixed(2)).join(' ')} rows=${[0, 1, 2].map((j) => Array.from({ length: L }, (_, l) => this.rowType[j * L + l]).join('')).join('/')}`);
     let choice = opts[0].nl;
 
     // ---- human error
@@ -334,46 +398,46 @@ export class Bot {
       }
       this.moveDir = Math.sign(choice - L0);
       const jit = prof.timingJitter > 0 ? Math.max(0, this.gauss() * prof.timingJitter) : 0;
-      this.fireAt = state.time + jit + late;
+      this.fireAt = Math.max(state.time + jit + late, this.lastInputT + prof.minActionInterval);
     } else {
       this.moveDir = 0;
       if (prof.mistakeRate > 0 && opts.length > 1 && this.rng.next() < prof.mistakeRate * 0.15) {
         const alt = opts[1 + this.rng.int(opts.length - 1)].nl;
         this.mistakes++;
         this.moveDir = Math.sign(alt - L0);
-        this.fireAt = state.time + Math.max(0, this.gauss() * prof.timingJitter);
+        this.fireAt = Math.max(state.time + Math.max(0, this.gauss() * prof.timingJitter), this.lastInputT + prof.minActionInterval);
       }
     }
 
     // ---- dash target: first cracked cell along the planned path
-    if (!p.dashActive || this.dashRow < 0) {
+    {
       let lane = L0;
       let s = sRoot;
       let sh = sh0;
-      // follow the policy from the root, honouring the (possibly mistaken) first step
+      let d = d0;
       let found = -1;
       for (let j = 0; j < H; j++) {
-        const bj = base(j);
-        let nl: number;
-        if (j === 0) nl = choice;
-        else nl = this.pol[bj + lane * stride2 + Math.min(S, s) * 2 + sh];
+        const nl = j === 0 ? choice : this.pol[at(j, lane, Math.min(S, s), sh, d)];
         const move = nl !== lane;
         const t = this.rowType[j * L + nl];
         if (t === B.CRACKED && drill <= Math.max(0, (first + j - rowf) / v)) { found = first + j; break; }
         s = move ? 1 : Math.min(S, s + 1);
         lane = nl;
+        d = d > 0 ? d - 1 : 0;
         if (t === B.HARD && sh === 0 && shieldT > 0) sh = 1;
       }
       if (found >= 0) {
         if (found !== this.dashRow) {
-          const W = DASH_DURATION * DASH_SPEED_MULT * vNow; // rows covered by one dash
-          const noise = prof.dashJitter > 0 ? this.gauss() * prof.dashJitter * vNow : 0;
-          this.dashPressDist = Math.max(0.3, 0.5 * W + noise);
+          this.dashPressNoise = prof.dashJitter > 0 ? this.gauss() * prof.dashJitter : 0; // seconds
           this.dashRow = found;
         }
-      } else if (this.dashRow < first) {
+      } else {
         this.dashRow = -1;
       }
     }
   }
+}
+
+function effCooldown(state: SimState): number {
+  return effectiveDashCooldown(state);
 }

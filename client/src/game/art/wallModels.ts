@@ -59,7 +59,7 @@ export type PropKind = 'root' | 'pebble' | 'moss' | 'spike' | 'vent' | 'crystal'
 
 export interface PropModel {
   geo: THREE.BufferGeometry;
-  material: ArtMaterial;
+  material: ArtMaterial | THREE.MeshBasicMaterial;
 }
 
 function root(): THREE.BufferGeometry {
@@ -148,7 +148,7 @@ function crystal(): THREE.BufferGeometry {
     // axis +y -> +z (grow out of the wall), tilted
     l.rotateX(Math.PI / 2);
     place(l, x, y, 0, tx, ty, 0);
-    parts.push(fixWinding(finish(l, { hi: 1.5, lo: 0.75, facet: 0.1, seed: parts.length }), x, y, 0.2));
+    parts.push(fixWinding(finish(l, { hi: 1.2, lo: 0.7, facet: 0.1, seed: parts.length }), x, y, 0.2));
   }
   return merge(parts);
 }
@@ -159,7 +159,8 @@ export function buildProps(): Record<PropKind, PropModel> {
     pebble: { geo: pebble(), material: makeArtMaterial({ roughness: 1 }) },
     moss: { geo: moss(), material: makeArtMaterial({ roughness: 1, emit: 0.05 }) },
     spike: { geo: spike(), material: makeArtMaterial({ roughness: 0.9 }) },
-    vent: { geo: vent(), material: makeArtMaterial({ roughness: 1, emit: 0.0, glow: 2.2 }) },
-    crystal: { geo: crystal(), material: makeArtMaterial({ roughness: 0.25, metalness: 0.2, emit: 0.9 }) },
+    // unlit: pure emissive colour so lighting/specular can not wash it towards white
+    vent: { geo: vent(), material: new THREE.MeshBasicMaterial({ vertexColors: true }) },
+    crystal: { geo: crystal(), material: makeArtMaterial({ roughness: 0.25, metalness: 0.2, emit: 0.5 }) },
   };
 }

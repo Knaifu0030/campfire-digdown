@@ -121,14 +121,14 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
     const i = pool.n++;
     const c = palette[(Math.random() * palette.length) | 0];
     const wide = dash ? 1.4 : 1;
-    pool.px[i] = x + (Math.random() - 0.5) * 0.45;
-    pool.py[i] = y + 0.25 + Math.random() * 0.55;
-    pool.pz[i] = (Math.random() - 0.5) * 0.5;
+    pool.px[i] = x + (Math.random() - 0.5) * 0.7;
+    pool.py[i] = y + 0.1 + Math.random() * 0.7;
+    pool.pz[i] = 0.1 + Math.random() * 0.5;
     pool.vx[i] = (Math.random() - 0.5) * cfg.spreadX * wide;
     pool.vy[i] = cfg.kickY * (0.6 + Math.random() * 0.8) * (dash ? 1.4 : 1);
     pool.vz[i] = (Math.random() - 0.5) * 0.8;
     pool.max[i] = pool.life[i] = r(cfg.life[0], cfg.life[1]) * (dash ? 1.25 : 1);
-    pool.size[i] = r(cfg.size[0], cfg.size[1]) * (dash ? 1.3 : 1);
+    pool.size[i] = r(cfg.size[0], cfg.size[1]) * (dash ? 1.5 : 1.2) * 1.4;
     pool.cr[i] = c.r; pool.cg[i] = c.g; pool.cb[i] = c.b;
     pool.rot[i] = Math.random() * 6.28;
     pool.rotV[i] = (Math.random() - 0.5) * (cfg.shape === 'shard' || cfg.shape === 'glitter' ? 10 : 3);
@@ -162,9 +162,9 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
         pool.sx[i] = p.visualX + side * (0.35 + Math.random() * 0.9);
         pool.sy[i] = p.y + 0.6 + Math.random() * 2.0;
         pool.sz[i] = (Math.random() - 0.5) * 0.7;
-        pool.sl[i] = 0.5 + p.speed * 0.28 * (p.dashActive ? 1.8 : 1) * (0.6 + Math.random() * 0.8);
+        pool.sl[i] = 0.4 + p.speed * 0.16 * (p.dashActive ? 1.5 : 1) * (0.6 + Math.random() * 0.8);
         pool.smax[i] = pool.slife[i] = 0.22 + Math.random() * 0.2;
-        pool.sk[i] = Math.pow(speedRatio, 1.4) * (p.dashActive ? 0.7 : 0.38);
+        pool.sk[i] = Math.pow(speedRatio, 1.4) * (p.dashActive ? 0.42 : 0.2);
       }
       pool.accS = Math.min(pool.accS, 2);
     } else if (!live && store.phase !== 'gameover') {

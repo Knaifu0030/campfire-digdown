@@ -206,7 +206,7 @@ function lava(variant: number): THREE.BufferGeometry {
     p.rotateY(Math.PI / 4);
     p.rotateX(Math.PI / 2);
     // frustum: top (+z) smaller
-    p.scale(sw, sh, 1);
+    p.scale(sw * 0.92, sh * 0.92, 1);
     jitter(p, new THREE.Vector3(0.025, 0.025, 0.02), 70 + variant * 5 + i);
     place(p, cx + jx, cy + jy, 0.26, 0, 0, 0);
     parts.push(finish(p, { color: OBJECT.lavaCrust, hi: 1.7, lo: 0.8, facet: 0.15, seed: i }));
@@ -232,7 +232,7 @@ export function buildBlockModels(): BlockModels {
     },
     hard: {
       geos: range(4, (v) => boulder(v, { color: '#ffffff', rim: 1, round: 0.1, jit: 0.09, spikes: true })),
-      material: makeArtMaterial({ roughness: 0.55, metalness: 0.15, rim: true }),
+      material: (() => { const m = makeArtMaterial({ roughness: 0.55, metalness: 0.15, rim: true }); m.art.uRimK.value = 0.33; return m; })(),
     },
     cracked: {
       geos: range(4, crackedRock),
@@ -248,7 +248,7 @@ export function buildBlockModels(): BlockModels {
     },
     lava: {
       geos: range(2, lava),
-      material: makeArtMaterial({ roughness: 0.9, metalness: 0, emit: 0.04, glow: 1.9 }),
+      material: makeArtMaterial({ roughness: 0.9, metalness: 0, emit: 0.03, glow: 1.35 }),
     },
   };
 }

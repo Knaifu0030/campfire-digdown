@@ -1,0 +1,11 @@
+{
+  "name": "Dig Down",
+  "short_name": "Dig Down",
+  "description": "An endless descent: dive a shovel down a seven-lane shaft, dodge rock, grab gems.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0a0806",
+  "theme_color": "#1a0f08",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

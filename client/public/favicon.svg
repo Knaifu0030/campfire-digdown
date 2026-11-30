@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a2416"/>
+      <stop offset="1" stop-color="#120a06"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#dfe6ee"/>
+      <stop offset="0.5" stop-color="#aeb7c2"/>
+      <stop offset="1" stop-color="#7f8996"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <!-- strata -->
+  <path d="M0 46h64v18H0z" fill="#5e3d25"/>
+  <path d="M0 46h64v4H0z" fill="#7fa650"/>
+  <path d="M0 56h64v8H0z" fill="#3d2616"/>
+  <!-- handle -->
+  <rect x="29.5" y="12" width="5" height="22" fill="#8a5a2b"/>
+  <rect x="29.5" y="12" width="2" height="22" fill="#b47a3c"/>
+  <!-- D grip -->
+  <path d="M22 9h20v5h-3v-2h-14v2h-3z" fill="#b47a3c"/>
+  <!-- collar -->
+  <path d="M27 32h10l1.5 5h-13z" fill="#7f8996"/>
+  <!-- blade -->
+  <path d="M25.5 37h13c3 3 4.5 8 3 13-1.2 4-5.5 8.5-9.5 11-4-2.5-8.3-7-9.5-11-1.5-5 0-10 3-13z" fill="url(#steel)"/>
+  <path d="M32 38l2.2 22L32 61l-2.2-1z" fill="#ffffff" opacity="0.35"/>
+  <!-- down chevron glow -->
+  <path d="M20 22l12 10 12-10" fill="none" stroke="#ff9a2e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>
+</svg>

@@ -187,17 +187,17 @@ export function pinkNoise(seconds: number, sr: number, seed: number): Buf {
  */
 export function adsr(t: number, a: number, d: number, s: number, r: number, gate: number): number {
   if (t < 0) return 0;
-  const held = (tt: number) => {
-    if (tt < a) return a > 0 ? tt / a : 1;
+  const tt = t < gate ? t : gate;
+  let lvl: number;
+  if (tt < a) lvl = a > 0 ? tt / a : 1;
+  else {
     const td = tt - a;
     if (td < d) {
-      const k = td / d;
-      return s + (1 - s) * (1 - k) * (1 - k);
-    }
-    return s;
-  };
-  if (t < gate) return held(t);
-  const lvl = held(gate);
+      const k = 1 - td / d;
+      lvl = s + (1 - s) * k * k;
+    } else lvl = s;
+  }
+  if (t < gate) return lvl;
   const tr = t - gate;
   if (tr >= r) return 0;
   const k = 1 - tr / r;
@@ -378,17 +378,20 @@ export interface EffectOpts {
   loop?: boolean;
   /** Extra seconds appended for the tail when not looping. */
   tail?: number;
+  /** Loop mode: seconds of the loop's end pre-rolled to reach the steady state (default 8). */
+  preroll?: number;
 }
 
 /**
- * Run a per-sample processor over `input`. For loops the input is processed twice and the second
- * pass kept, so the effect state at the seam is exactly the steady state (no click, tail wraps).
+ * Run a per-sample processor over `input`. For loops the end of the input is pre-rolled first and
+ * the full pass kept, so the effect state at the seam is the steady state (no click, tail wraps).
  * Returns the wet signal only.
  */
 function runEffect(input: Buf, sr: number, opts: EffectOpts, proc: (x: number) => number): Buf {
   const n = input.length;
   if (opts.loop) {
-    for (let i = 0; i < n; i++) proc(input[i]);
+    const pre = Math.min(n, Math.round((opts.preroll ?? 8) * sr));
+    for (let i = n - pre; i < n; i++) proc(input[i]);
     const out = new Float32Array(n);
     for (let i = 0; i < n; i++) out[i] = proc(input[i]);
     return out;
@@ -466,14 +469,17 @@ export function reverbWet(input: Buf, sr: number, size = 0.8, damp = 0.4, opts: 
  */
 export function mixInto(dst: Buf, src: Buf, gain = 1, offset = 0, wrap = false): Buf {
   const n = dst.length;
-  for (let i = 0; i < src.length; i++) {
-    let j = offset + i;
-    if (j >= n) {
-      if (!wrap) break;
-      j %= n;
-    }
-    if (j < 0) continue;
-    dst[j] += src[i] * gain;
+  let i = 0;
+  if (offset < 0) i = -offset;
+  const end1 = Math.min(src.length, n - offset);
+  for (; i < end1; i++) dst[offset + i] += src[i] * gain;
+  if (!wrap) return dst;
+  // wrap the remainder (may wrap several times for very long sources)
+  while (i < src.length) {
+    const j0 = (offset + i) % n;
+    const end = Math.min(src.length, i + (n - j0));
+    for (let k = i; k < end; k++) dst[j0 + k - i] += src[k] * gain;
+    i = end;
   }
   return dst;
 }
@@ -509,6 +515,30 @@ export function windowedRms(buf: Buf, sr: number, win = 0.1): number {
     if (s > best) best = s;
   }
   return Math.sqrt(Math.max(0, best) / w);
+}
+
+/**
+ * "Active" RMS: power averaged only over `win`-second windows within `floorDb` of the loudest
+ * window, so sparse parts (fills, one-shots) are measured by how loud they are when they play.
+ */
+export function activeRms(buf: Buf, sr: number, win = 0.1, floorDb = -30): number {
+  const w = Math.max(1, Math.round(win * sr));
+  const pw: number[] = [];
+  for (let s = 0; s + w <= buf.length; s += w) {
+    let e = 0;
+    for (let i = s; i < s + w; i++) e += buf[i] * buf[i];
+    pw.push(e / w);
+  }
+  if (!pw.length) return rms(buf);
+  const mx = Math.max(...pw);
+  const th = mx * Math.pow(10, floorDb / 10);
+  let sum = 0;
+  let n = 0;
+  for (const p of pw) if (p >= th) {
+    sum += p;
+    n++;
+  }
+  return Math.sqrt(sum / Math.max(1, n));
 }
 
 /** Scale so the absolute peak equals `target` (no-op on silence). */

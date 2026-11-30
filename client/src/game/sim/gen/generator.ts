@@ -49,6 +49,7 @@ export class WorldGenerator {
   private readonly infoPattern = new Int16Array(ROW_INFO_SIZE);
   private readonly infoChunk = new Int32Array(ROW_INFO_SIZE);
   private readonly infoDash = new Uint8Array(ROW_INFO_SIZE);
+  private readonly infoPath = new Int8Array(ROW_INFO_SIZE);
 
   private stress = 0;
   private forceBreather = false;
@@ -86,7 +87,7 @@ export class WorldGenerator {
   /**
    * Read-only: which pattern produced `row` (index into PATTERNS, -1 if the row is
    * unknown / older than ROW_INFO_SIZE rows), the absolute row where its chunk starts,
-   * and whether the safe path crosses a forced-dash (CRACKED) cell on that row.
+   * the safe-path lane (-1 unknown), and whether the safe path crosses a forced-dash (CRACKED) cell on that row.
    */
   patternIndexAt(row: number): number {
     const i = ((row % ROW_INFO_SIZE) + ROW_INFO_SIZE) % ROW_INFO_SIZE;
@@ -95,6 +96,10 @@ export class WorldGenerator {
   chunkStartAt(row: number): number {
     const i = ((row % ROW_INFO_SIZE) + ROW_INFO_SIZE) % ROW_INFO_SIZE;
     return this.infoRow[i] === row ? this.infoChunk[i] : -1;
+  }
+  pathLaneAt(row: number): number {
+    const i = ((row % ROW_INFO_SIZE) + ROW_INFO_SIZE) % ROW_INFO_SIZE;
+    return this.infoRow[i] === row ? this.infoPath[i] : -1;
   }
   dashRowAt(row: number): boolean {
     const i = ((row % ROW_INFO_SIZE) + ROW_INFO_SIZE) % ROW_INFO_SIZE;
@@ -129,6 +134,7 @@ export class WorldGenerator {
     this.infoPattern[ri] = c.patternIndex;
     this.infoChunk[ri] = c.startRow;
     this.infoDash[ri] = this.pathDash ? 1 : 0;
+    this.infoPath[ri] = pl;
     this.pos++;
     this.nextRow = row + 1;
   }

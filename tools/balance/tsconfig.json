@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["./**/*.ts", "./**/*.mts"],
+  "exclude": ["out", "node_modules"],
+  "compilerOptions": { "incremental": false, "baseUrl": "../..", "allowImportingTsExtensions": true }
+}

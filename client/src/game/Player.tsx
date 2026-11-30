@@ -5,7 +5,6 @@ import { sim } from './sim/simulation';
 import type { SimEvent } from './sim/events';
 import { addSimEventListener } from './session';
 import { useGameStore } from './useGameStore';
-import { playSfx } from './audio';
 import { vibrateGamepad } from './InputManager';
 import { BlockType, DEATH_DURATION } from './constants';
 import { buildTool } from './art/tools/toolModels';
@@ -19,7 +18,9 @@ export enum Controls {
 }
 
 /** World-size multiplier applied to every tool model (all are ~1.56 tall). */
-export const TOOL_SCALE = 1.4;
+export const TOOL_SCALE = 1.2;
+/** Tool centre sits a bit below the sim position so the blade leads and the handle stays on screen. */
+const TOOL_OFFSET_Y = -0.28;
 const TWO_PI = Math.PI * 2;
 
 export default function Player() {
@@ -66,7 +67,6 @@ export default function Player() {
           if (e.blockType === BlockType.SOFT) {
             targetScale.current.set(1.12, 0.88, 1.12);
             squashTimer.current = 0.1;
-            playSfx('hit');
             vibrateGamepad(40, 0.1);
           }
           break;
@@ -79,36 +79,28 @@ export default function Player() {
           if (e.source === 'dig') {
             targetScale.current.set(1.08, 0.92, 1.08);
             squashTimer.current = 0.06;
-            playSfx('success');
             vibrateGamepad(30, 0.15);
           }
           break;
         case 'powerupCollected':
-          playSfx('success');
           vibrateGamepad(100, 0.3);
           break;
         case 'crackedSmashed':
           targetScale.current.set(0.8, 1.25, 0.8);
           squashTimer.current = 0.12;
           thrust.current = 1.6;
-          playSfx('hit', { rate: 0.7, volume: 2.5 });
-          playSfx('success', { rate: 1.6, volume: 0.6 });
           vibrateGamepad(120, 0.5);
           break;
         case 'tntExploded':
-          playSfx('hit', { rate: 0.4, volume: 3 });
           vibrateGamepad(250, 0.9);
           break;
         case 'lavaTouched':
-          playSfx('hit', { rate: 0.55, volume: 2 });
           vibrateGamepad(150, 0.6);
           break;
         case 'nearMiss':
-          playSfx('success', { rate: 1.9, volume: 0.5 });
           vibrateGamepad(30, 0.15);
           break;
         case 'eventWarning':
-          playSfx('hit', { rate: 0.35, volume: 2 });
           break;
         case 'died':
           vibrateGamepad(300, 1.0);
@@ -178,7 +170,7 @@ export default function Player() {
       // wind-up: pull the tool up/stretch for the first 0.11s of a dash, then slam.
       const wind = dashAge.current < 0.11 ? Math.sin((dashAge.current / 0.11) * Math.PI) : 0;
       const th = thrust.current;
-      tool.position.y = bob - th * 0.15 + wind * 0.2;
+      tool.position.y = TOOL_OFFSET_Y + bob - th * 0.15 + wind * 0.2;
       tool.rotation.set(tiltAngle.current * 0.5, spinAngle.current + twist, swing + tiltAngle.current * 0.4);
       const stretch = 1 + th * 0.08 + wind * 0.12;
       tool.scale.set(TOOL_SCALE / Math.sqrt(stretch), TOOL_SCALE * stretch, TOOL_SCALE / Math.sqrt(stretch));

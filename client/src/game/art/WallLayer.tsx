@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import { getCurrentRow } from '../sim/simulation';
 import { useGameStore } from '../useGameStore';
 import { ROW_SPACING, getRowY } from '../constants';
-import { createBiomeBlend, getBiomeBlend } from './biome';
+import type { ArtMaterial } from './materials';
+import { BIOMES } from './palette';
+import { BIOME_COLORS, createBiomeBlend, getBiomeBlend, pickBiome } from './biome';
 import { buildProps, buildWallModels, WALL_INNER, WALL_OUTER, type PropKind } from './wallModels';
 import { hash3, hashByte } from './rng';
 import { getQuality } from './quality';
@@ -49,7 +51,7 @@ export default function WallLayer() {
       propSlots[k] = slot(props[k].geo, props[k].material);
     });
     const all = [...inner.flat(), ...outer.flat(), ...Object.values(propSlots)];
-    const mats = [walls.material, ...Object.values(props).map((p) => p.material)];
+    const mats = [walls.material, ...Object.values(props).map((p) => p.material)] as (ArtMaterial | THREE.MeshBasicMaterial)[];
     return {
       walls,
       props,
@@ -90,10 +92,10 @@ export default function WallLayer() {
 
     const row0 = getCurrentRow();
     const pb = getBiomeBlend(row0, tmp.pBlend);
-    ctx.props.moss.material.art.uEmit.value = pb.id === 'stone' ? 0.7 : pb.id === 'soil' ? 0.04 : 0.2;
-    ctx.props.crystal.material.art.uEmit.value = 0.85 + Math.sin(t * 1.6) * 0.15;
+    (ctx.props.moss.material as ArtMaterial).art.uEmit.value = pb.id === 'stone' ? 0.7 : pb.id === 'soil' ? 0.04 : 0.2;
+    (ctx.props.crystal.material as ArtMaterial).art.uEmit.value = 0.5 + Math.sin(t * 1.6) * 0.08;
     ctx.mats.forEach((m) => {
-      m.art.uTime.value = t;
+      if ('art' in m) m.art.uTime.value = t;
     });
 
     const push = (s: Slot, x: number, y: number, z: number, rx: number, ry: number, rz: number, sx: number, sy: number, sz: number) => {
@@ -113,7 +115,6 @@ export default function WallLayer() {
     const kMax = Math.ceil((row0 + ROWS_AHEAD) / 2);
     for (let k = kMin; k <= kMax; k++) {
       const bl = getBiomeBlend(k * 2, tmp.blend);
-      const table = PROP_TABLE[bl.id];
       for (let side = -1; side <= 1; side += 2) {
         const h = hash3(k, side, 11);
         const j = hashByte(h, 0) - 0.5;
@@ -121,7 +122,7 @@ export default function WallLayer() {
         const yc = getRowY(k * 2 + 1) + j * 0.3;
         const v = h % 4;
         const shade = 0.82 + hashByte(h, 2) * 0.36;
-        tmp.color.copy(bl.wall).multiplyScalar(shade);
+        tmp.color.copy(bl.wall).multiplyScalar(shade * 0.72);
         push(
           inner[side > 0 ? 1 : 0][v], side * (WALL_X + WALL_INNER.w / 2), yc, WALL_INNER.zc + (j1 - 0.5) * 0.2,
           0, 0, (hashByte(h, 3) - 0.5) * 0.05,
@@ -129,13 +130,16 @@ export default function WallLayer() {
         );
 
         // props sit on the rock face, never closer to the lanes than the wall face
-        const n = (lowQ ? 1 : 3) + ((h >>> 5) % (lowQ ? 2 : 3));
+        const n = (lowQ ? 1 : 2) + ((h >>> 5) % (lowQ ? 2 : 3));
         for (let p = 0; p < n; p++) {
           const hp = hash3(k, side * (p + 1), 29);
           const r0 = hashByte(hp, 0);
           const r1 = hashByte(hp, 1);
           const r2 = hashByte(hp, 2);
           const r3 = hashByte(hp, 3);
+          const pidx = pickBiome(bl, r3 * 0.99 + 0.005);
+          const pal = BIOME_COLORS[pidx];
+          const table = PROP_TABLE[BIOMES[pidx].id];
           let kind: PropKind = table[table.length - 1][0];
           for (let q = 0; q < table.length; q++) {
             if (r2 <= table[q][1]) {
@@ -157,7 +161,7 @@ export default function WallLayer() {
               push(propSlots.pebble, side * ox, py, pz - 0.02, 0, r3 * TAU, r0 * TAU, s, s, s);
               break;
             case 'moss':
-              tmp.color.copy(bl.wallAccent).multiplyScalar(0.9 + r1 * 0.3);
+              tmp.color.copy(pal.wallAccent).multiplyScalar(0.9 + r1 * 0.3);
               push(propSlots.moss, side * ox, py, pz - 0.05, 0, r3 * TAU, 0, s, s, s);
               break;
             case 'spike':
@@ -165,11 +169,11 @@ export default function WallLayer() {
               push(propSlots.spike, side * ox, py, pz - 0.05, 0, side * (0.35 + r3 * 0.3), (r0 - 0.5) * 0.5, s, s * 1.2, s);
               break;
             case 'vent':
-              tmp.color.copy(bl.accent).multiplyScalar(1.1);
-              push(propSlots.vent, side * ox, py, pz + 0.02, 0, 0, r3 * TAU, s * 1.1, s * 1.1, 1);
+              tmp.color.copy(pal.accent).multiplyScalar(1.35 + 0.15 * Math.sin(t * 2 + r0 * 20));
+              push(propSlots.vent, side * ox, py, pz + 0.02, 0, 0, (r0 - 0.5) * 1.0, s * 0.6, s * 1.0, 1);
               break;
             case 'crystal':
-              tmp.color.copy(bl.wallAccent).multiplyScalar(0.8 + r1 * 0.5);
+              tmp.color.copy(pal.wallAccent).multiplyScalar(0.8 + r1 * 0.5);
               push(propSlots.crystal, side * ox, py, pz - 0.05, (r3 - 0.5) * 0.6, side * (0.3 + r0 * 0.3), (r1 - 0.5) * 0.6, s * 1.1, s * 1.1, s * 1.1);
               break;
           }
@@ -188,7 +192,7 @@ export default function WallLayer() {
       for (let side = -1; side <= 1; side += 2) {
         const h = hash3(m, side, 41);
         const v = h % 2;
-        tmp.color.copy(bl.wall).multiplyScalar(0.55 + hashByte(h, 1) * 0.2);
+        tmp.color.copy(bl.wall).multiplyScalar(0.42 + hashByte(h, 1) * 0.15);
         push(
           outer[side > 0 ? 1 : 0][v], side * (8.2 + WALL_OUTER.w / 2), -m * OSP + (hashByte(h, 0) - 0.5) * 0.6, WALL_OUTER.zc + (hashByte(h, 2) - 0.5) * 0.4,
           0, 0, 0, 1, 1, 1,

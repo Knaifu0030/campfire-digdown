@@ -1,18 +1,29 @@
-import { useRef, useMemo } from 'react';
+import { useRef, useMemo, useEffect } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sim } from './sim/simulation';
 import { useGameStore } from './useGameStore';
-import { getLayerColors, ROW_SPACING } from './constants';
+import { ROW_SPACING } from './constants';
+import { createBiomeBlend, getBiomeBlend } from './art/biome';
+import { getQuality } from './art/quality';
+
+/** three r155+ uses physical light units: scale palette intensities so albedo reads true. */
+const LIGHT_SCALE = Math.PI;
 
 export default function Lighting() {
   const ambientRef = useRef<THREE.AmbientLight>(null);
+  const hemiRef = useRef<THREE.HemisphereLight>(null);
   const dirRef = useRef<THREE.DirectionalLight>(null);
+  const rimRef = useRef<THREE.DirectionalLight>(null);
   const playerLightRef = useRef<THREE.PointLight>(null);
-  const { scene } = useThree();
+  const { scene, gl } = useThree();
 
-  const bgColor = useMemo(() => new THREE.Color(), []);
-  const fogColor = useMemo(() => new THREE.Color(), []);
+  useEffect(() => {
+    // Dev-only perf probe: window.__gl.info
+    if (import.meta.env.DEV) (window as unknown as { __gl: unknown }).__gl = gl;
+  }, [gl]);
+  const blend = useMemo(() => createBiomeBlend(), []);
+  const shadows = getQuality() === 'high';
 
   useFrame((_state, delta) => {
     const store = useGameStore.getState();
@@ -20,54 +31,79 @@ export default function Lighting() {
 
     const dt = Math.min(delta, 0.05);
     const playerState = sim.player;
-    const depth = Math.floor(-playerState.y / ROW_SPACING);
-    const lc = getLayerColors(depth);
+    const depth = -playerState.y / ROW_SPACING;
+    const b = getBiomeBlend(depth, blend);
 
-    const targetBg = bgColor.setRGB(lc.background[0], lc.background[1], lc.background[2]);
-    if (scene.background instanceof THREE.Color) {
-      scene.background.lerp(targetBg, Math.min(1, 3 * dt));
-    } else {
-      scene.background = targetBg.clone();
-    }
+    if (scene.background instanceof THREE.Color) scene.background.copy(b.background);
+    else scene.background = b.background.clone();
 
     if (scene.fog) {
       const fog = scene.fog as THREE.Fog;
-      fogColor.setRGB(lc.fog[0], lc.fog[1], lc.fog[2]);
-      fog.color.lerp(fogColor, Math.min(1, 3 * dt));
-      fog.near += (lc.fogNear - fog.near) * Math.min(1, 2 * dt);
-      fog.far += (lc.fogFar - fog.far) * Math.min(1, 2 * dt);
+      fog.color.copy(b.fog);
+      fog.near = b.fogNear;
+      fog.far = b.fogFar;
     }
 
     if (ambientRef.current) {
-      ambientRef.current.color.setRGB(lc.ambient[0], lc.ambient[1], lc.ambient[2]);
-      ambientRef.current.intensity += (lc.ambientIntensity - ambientRef.current.intensity) * Math.min(1, 3 * dt);
+      ambientRef.current.color.copy(b.ambient);
+      ambientRef.current.intensity = b.ambientIntensity * LIGHT_SCALE * 0.55;
+    }
+    if (hemiRef.current) {
+      hemiRef.current.color.copy(b.ambient);
+      hemiRef.current.groundColor.copy(b.wall);
+      hemiRef.current.intensity = b.ambientIntensity * LIGHT_SCALE * 0.45;
     }
 
     if (dirRef.current) {
-      dirRef.current.color.setRGB(lc.directional[0], lc.directional[1], lc.directional[2]);
-      dirRef.current.position.set(2, playerState.y + 10, 8);
-      dirRef.current.target.position.set(0, playerState.y, 0);
+      dirRef.current.color.copy(b.key);
+      dirRef.current.intensity = b.keyIntensity * LIGHT_SCALE * 0.9;
+      dirRef.current.position.set(-4, playerState.y + 9, 9);
+      dirRef.current.target.position.set(0, playerState.y - 3, 0);
       dirRef.current.target.updateMatrixWorld();
+    }
+    if (rimRef.current) {
+      // cold-ish back/side kicker so facets on the right side keep an edge
+      rimRef.current.color.copy(b.accent).lerp(b.key, 0.6);
+      rimRef.current.intensity = 0.35 * LIGHT_SCALE;
+      rimRef.current.position.set(6, playerState.y + 3, 6);
+      rimRef.current.target.position.set(0, playerState.y - 2, 0);
+      rimRef.current.target.updateMatrixWorld();
     }
 
     if (playerLightRef.current) {
       playerLightRef.current.position.set(playerState.visualX, playerState.y + 0.5, 3);
       const dashGlow = playerState.dashActive ? 1.5 : 0;
-      playerLightRef.current.intensity += ((0.5 + dashGlow) - playerLightRef.current.intensity) * Math.min(1, 8 * dt);
+      playerLightRef.current.intensity += ((0.5 + dashGlow) * LIGHT_SCALE * 0.9 - playerLightRef.current.intensity) * Math.min(1, 8 * dt);
       if (playerState.dashActive) {
         playerLightRef.current.color.setRGB(0.3, 0.7, 1.0);
       } else {
-        playerLightRef.current.color.setRGB(1.0, 0.9, 0.7);
+        playerLightRef.current.color.setRGB(1.0, 0.85, 0.6);
       }
     }
   });
 
   return (
     <>
-      <fog attach="fog" args={['#1a0f08', 8, 30]} />
-      <ambientLight ref={ambientRef} intensity={0.6} />
-      <directionalLight ref={dirRef} intensity={0.8} position={[2, 10, 8]} />
-      <pointLight ref={playerLightRef} position={[0, 0, 3]} intensity={0.5} color="#ffeecc" distance={12} decay={2} />
+      <fog attach="fog" args={['#3a2416', 14, 46]} />
+      <ambientLight ref={ambientRef} intensity={0.75} />
+      <hemisphereLight ref={hemiRef} intensity={0.6} />
+      <directionalLight
+        ref={dirRef}
+        intensity={1.25}
+        position={[-4, 9, 9]}
+        castShadow={shadows}
+        shadow-mapSize={[1024, 1024]}
+        shadow-camera-left={-9}
+        shadow-camera-right={9}
+        shadow-camera-top={16}
+        shadow-camera-bottom={-16}
+        shadow-camera-near={1}
+        shadow-camera-far={40}
+        shadow-bias={-0.0006}
+        shadow-normalBias={0.04}
+      />
+      <directionalLight ref={rimRef} intensity={0.4} position={[6, 3, 6]} />
+      <pointLight ref={playerLightRef} position={[0, 0, 3]} intensity={1.5} color="#ffeecc" distance={12} decay={2} />
     </>
   );
 }

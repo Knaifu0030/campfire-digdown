@@ -62,6 +62,9 @@ export function pluck(sr: number, freq: number, dur: number, vel: number, o: Plu
   let prev = 0;
   const relStart = Math.floor(dur * sr);
   const relLen = Math.max(1, out.length - relStart);
+  // soften the pick: 1.5 ms attack ramp + gentle output low-pass
+  const attN = Math.max(1, Math.round(0.0015 * sr));
+  const tone = new OnePole(sr, 2500 + bright * 5000);
   for (let i = 0; i < out.length; i++) {
     const r1 = (w - n + L) % L;
     const r0 = (r1 + 1) % L;
@@ -71,7 +74,8 @@ export function pluck(sr: number, freq: number, dur: number, vel: number, o: Plu
     line[w] = f;
     w = (w + 1) % L;
     const rel = i < relStart ? 1 : 1 - (i - relStart) / relLen;
-    out[i] = y * vel * rel;
+    const att = i < attN ? i / attN : 1;
+    out[i] = tone.lp(y) * vel * rel * att;
   }
   return out;
 }
@@ -80,27 +84,27 @@ export function pluck(sr: number, freq: number, dur: number, vel: number, o: Plu
 export function marimba(sr: number, freq: number, dur: number, vel: number, decay = 0.45): Buf {
   const len = Math.min(dur + 0.6, decay * 4);
   const out = makeBuf(len, sr);
-  let p1 = 0;
-  let p2 = 0;
-  let p3 = 0;
-  const d1 = freq / sr;
-  const d2 = (freq * 3.93) / sr;
-  const d3 = (freq * 9.2) / sr;
-  const relStart = dur + 0.15;
+  const s1 = new Osc('sine', sr);
+  const s2 = new Osc('sine', sr);
+  const s3 = new Osc('sine', sr);
+  const k1 = Math.exp(-1 / (decay * sr));
+  const k2 = Math.exp(-1 / (decay * 0.18 * sr));
+  const k3 = Math.exp(-1 / (0.012 * sr));
+  const att = Math.max(1, Math.round(0.002 * sr));
+  const relStart = Math.round((dur + 0.15) * sr);
+  const relLen = Math.round(0.12 * sr);
+  const f3 = freq * 9.2 < sr * 0.45 ? 0.12 : 0;
+  let e1 = 1;
+  let e2 = 1;
+  let e3 = 1;
   for (let i = 0; i < out.length; i++) {
-    const t = i / sr;
-    const e1 = percEnv(t, 0.002, decay);
-    const e2 = percEnv(t, 0.001, decay * 0.18);
-    const e3 = percEnv(t, 0.0005, 0.012);
-    let y = Math.sin(TAU * p1) * e1 + 0.35 * Math.sin(TAU * p2) * e2 + (d3 < 0.45 ? 0.12 * Math.sin(TAU * p3) * e3 : 0);
-    if (t > relStart) y *= Math.max(0, 1 - (t - relStart) / 0.12);
+    let y = s1.next(freq) * e1 + 0.35 * s2.next(freq * 3.93) * e2 + f3 * s3.next(freq * 9.2) * e3;
+    if (i < att) y *= i / att;
+    if (i > relStart) y *= Math.max(0, 1 - (i - relStart) / relLen);
     out[i] = y * vel * 0.8;
-    p1 += d1;
-    p2 += d2;
-    p3 += d3;
-    if (p1 >= 1) p1 -= 1;
-    if (p2 >= 1) p2 -= Math.floor(p2);
-    if (p3 >= 1) p3 -= Math.floor(p3);
+    e1 *= k1;
+    e2 *= k2;
+    e3 *= k3;
   }
   return out;
 }
@@ -116,16 +120,27 @@ export function bell(sr: number, freq: number, dur: number, vel: number, o: Bell
   const ratio = o.ratio ?? 3.5;
   const index = o.index ?? 2.2;
   const decay = o.decay ?? 1.1;
-  const len = Math.max(dur, decay * 3.5);
+  const len = Math.max(dur, decay * 3);
   const out = makeBuf(len, sr);
   const fm = new FM(sr, ratio);
   const fm2 = new FM(sr, 1.0);
+  const kA = Math.exp(-1 / (decay * sr));
+  const kI = Math.exp(-1 / (decay * 0.3 * sr));
+  const kB = Math.exp(-1 / (decay * 0.5 * sr));
+  const att = Math.max(1, Math.round(0.003 * sr));
+  const fade = Math.round(0.03 * sr);
+  let eA = 1;
+  let eI = index;
+  let eB = 0.25;
   for (let i = 0; i < out.length; i++) {
-    const t = i / sr;
-    const env = percEnv(t, 0.003, decay);
-    const ie = index * percEnv(t, 0.001, decay * 0.3);
-    const y = fm.next(freq, ie) * 0.75 + fm2.next(freq * 2.002, 0.3) * 0.25 * percEnv(t, 0.002, decay * 0.5);
-    out[i] = y * env * vel * 0.8;
+    let y = (fm.next(freq, eI) * 0.75 + fm2.next(freq * 2.002, 0.3) * eB) * eA;
+    if (i < att) y *= i / att;
+    const left = out.length - i;
+    if (left < fade) y *= left / fade;
+    out[i] = y * vel * 0.8;
+    eA *= kA;
+    eI *= kI;
+    eB *= kB;
   }
   return out;
 }
@@ -149,21 +164,19 @@ export function pad(sr: number, freq: number, dur: number, vel: number, o: PadOp
   const sawMix = o.saw ?? 0.5;
   const rng = new Rng(o.seed ?? 7);
   const out = makeBuf(dur + release, sr);
-  const oscs = [new Osc('saw', sr, rng.next()), new Osc('saw', sr, rng.next()), new Osc('saw', sr, rng.next())];
+  const o1 = new Osc('saw', sr, rng.next());
+  const o2 = new Osc('saw', sr, rng.next());
   const tri = new Osc('triangle', sr, rng.next());
   const f1 = new Biquad(sr, 'lowpass', cutoff, 0.6);
-  const f2 = new Biquad(sr, 'lowpass', cutoff, 0.6);
+  const f2 = new OnePole(sr, cutoff * 1.4);
+  const fu = freq * det;
+  const fd = freq / det;
   for (let i = 0; i < out.length; i++) {
     const t = i / sr;
     const env = adsr(t, attack, attack * 1.5, 0.8, release, dur);
-    if ((i & 31) === 0) {
-      const c = cutoff * (0.7 + 0.3 * env);
-      f1.set(c, 0.6);
-      f2.set(c, 0.6);
-    }
-    const s = (oscs[0].next(freq) + oscs[1].next(freq * det) + oscs[2].next(freq / det)) / 3;
-    const x = s * sawMix + tri.next(freq) * (1 - sawMix);
-    out[i] = f2.process(f1.process(x)) * env * vel * 0.6;
+    if ((i & 63) === 0) f1.set(cutoff * (0.7 + 0.3 * env), 0.6);
+    const x = (o1.next(fu) + o2.next(fd)) * 0.5 * sawMix + tri.next(freq) * (1 - sawMix);
+    out[i] = f2.lp(f1.process(x)) * env * vel * 0.6;
   }
   return out;
 }
@@ -234,7 +247,7 @@ export function lead(sr: number, freq: number, dur: number, vel: number, o: Lead
   for (let i = 0; i < out.length; i++) {
     const t = i / sr;
     const vibAmt = vib * Math.min(1, Math.max(0, (t - 0.18) / 0.25));
-    const f = freq * Math.pow(2, (vibAmt * Math.sin(TAU * 5.3 * t)) / 12);
+    const f = freq * (1 + 0.0578 * vibAmt * Math.sin(TAU * 5.3 * t));
     const env = adsr(t, attack, 0.15, 0.75, release, dur);
     const x = tri.next(f) * (1 - sq) + sqr.next(f) * sq * 0.6 + bp.process(noise.bi()) * breath;
     out[i] = lp.process(x) * env * vel * 0.7;
@@ -375,6 +388,7 @@ export function crackle(sr: number, seconds: number, density: number, seed = 21)
   // soft hiss bed
   const pink = new PinkNoise(rng);
   const lp = new OnePole(sr, 2500);
-  for (let i = 0; i < out.length; i++) out[i] = hp.process(out[i]) + lp.lp(pink.next()) * 0.05;
+  const popLp = new OnePole(sr, 4500);
+  for (let i = 0; i < out.length; i++) out[i] = popLp.lp(hp.process(out[i])) + lp.lp(pink.next()) * 0.05;
   return out;
 }

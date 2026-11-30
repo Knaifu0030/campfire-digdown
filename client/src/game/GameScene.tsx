@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
+import { getQuality } from './art/quality';
 import SimDriver from './SimDriver';
 import Player from './Player';
 import World from './World';
@@ -30,8 +31,9 @@ export default function GameScene() {
     );
   }
 
-  const vignetteIntensity = Math.min(0.3 + depth * 0.0003, 0.7);
-  const bloomIntensity = depth > 300 ? Math.min(0.3 + (depth - 300) * 0.001, 0.8) : 0.15;
+  // Bloom is HDR-thresholded: only emissive things (gems, lava, cracks, pickups, crystals) exceed 1.0.
+  const vignetteIntensity = Math.min(0.35 + depth * 0.0002, 0.6);
+  const bloomIntensity = getQuality() === 'low' ? 0.3 : 0.4;
 
   return (
     <Suspense fallback={null}>
@@ -44,8 +46,8 @@ export default function GameScene() {
       <EffectComposer>
         <Bloom
           intensity={bloomIntensity}
-          luminanceThreshold={0.5}
-          luminanceSmoothing={0.9}
+          luminanceThreshold={1.0}
+          luminanceSmoothing={0.15}
           mipmapBlur
         />
         <Vignette darkness={vignetteIntensity} offset={0.3} />

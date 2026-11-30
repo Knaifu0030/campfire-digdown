@@ -5,7 +5,7 @@ import { sim, getCurrentRow } from '../sim/simulation';
 import { useGameStore } from '../useGameStore';
 import { LANE_COUNT, BlockType, getLaneX, getRowY, ROW_SPACING } from '../constants';
 import { OBJECT } from './palette';
-import { createBiomeBlend, getBiomeBlend } from './biome';
+import { BIOME_COLORS, createBiomeBlend, getBiomeBlend, pickBiome } from './biome';
 import { buildBlockModels, type KindModel } from './blockModels';
 import { buildPowerModels } from './powerModels';
 import { hash3, hashByte } from './rng';
@@ -161,14 +161,15 @@ export default function BlockLayer() {
         const j2 = hashByte(h, 2);
         const j3 = hashByte(h, 3);
         const v4 = h % 4;
+        const pal = BIOME_COLORS[pickBiome(bl, hashByte(hash3(lane, row, 13), 0))];
         switch (block.type) {
           case BlockType.SOFT: {
-            tmp.color.copy(bl.soft).lerp(bl.softAlt, j2).multiplyScalar(0.92 + j3 * 0.16);
+            tmp.color.copy(pal.soft).lerp(pal.softAlt, j2).multiplyScalar(0.92 + j3 * 0.16);
             push(slots[base.soft + v4], x, y, 0, j1 * 0.08, j0 * 0.1, j0 * 0.1, 1 + j1 * 0.06, 1 + j0 * 0.06, 1 + j1 * 0.1, tmp.color);
             break;
           }
           case BlockType.HARD: {
-            tmp.color.copy(bl.hard).multiplyScalar(0.9 + j3 * 0.2);
+            tmp.color.copy(pal.hard).multiplyScalar(0.9 + j3 * 0.2);
             push(slots[base.hard + v4], x, y, 0, j1 * 0.1, j0 * 0.14, j0 * 0.12, 1 + j1 * 0.05, 1 + j0 * 0.05, 1, tmp.color);
             break;
           }
@@ -207,12 +208,13 @@ export default function BlockLayer() {
               : block.type === BlockType.POWERUP_SPEED ? 'speed'
               : 'drill';
             const bob = Math.sin(t * 2.5 + row) * 0.08;
-            const yaw = key === 'drill' ? t * 5 + row : Math.sin(t * 1.8 + row) * 0.7;
-            const s = 1.2;
-            push(slots[base[key]], x, y + bob, 0.1, 0, yaw, key === 'speed' ? -0.12 : 0, s, s, s, null);
+            const yaw = key === 'drill' ? t * 5 + row : Math.sin(t * 1.8 + row) * 0.45;
+            const s = 1.65;
+            // tilt towards the (high) camera so the icon face is readable from above
+            push(slots[base[key]], x, y + bob, 0.15, -0.6, yaw, key === 'speed' ? -0.12 : 0, s, s, s, null);
             const rp = 1 + Math.sin(t * 3 + row) * 0.05;
             tmp.color.copy(puColors[key]);
-            push(slots[base.ring], x, y + bob * 0.5, -0.12, 0, 0, 0, rp, rp, 1, tmp.color);
+            push(slots[base.ring], x, y + bob * 0.5, -0.12, 0, 0, 0, rp * 1.15, rp * 1.15, 1, tmp.color);
             break;
           }
         }
