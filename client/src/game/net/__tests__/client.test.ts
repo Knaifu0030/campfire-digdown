@@ -116,6 +116,17 @@ describe('net client', () => {
     expect(net.useNetStore.getState()).toMatchObject({ status: 'submitted', pendingCount: 0 });
   });
 
+  it('an empty flush (as at launch) does not wedge later flushes', async () => {
+    mockStorage({ 'digdown.net.name': 'Me' });
+    const calls = mockFetch(() => ({ status: 200, body: okResponse(5) }));
+    const net = await import('..');
+    await net.flushPending(); // nothing queued: resolves without any await inside
+    net.onRunFinished(replay(1));
+    await net.flushPending();
+    expect(calls).toHaveLength(1);
+    expect(net.useNetStore.getState()).toMatchObject({ status: 'submitted', pendingCount: 0 });
+  });
+
   it('keeps the run when the server rejects the name', async () => {
     mockStorage({ 'digdown.net.name': 'Me' });
     mockFetch(() => ({ status: 422, body: { error: { code: 'name_rejected', message: 'no' } } }));

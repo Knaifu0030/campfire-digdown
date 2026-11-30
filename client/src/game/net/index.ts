@@ -120,7 +120,10 @@ let flushing: Promise<void> | null = null;
 /** Submit queued runs, oldest first. Stops at the first retryable failure. */
 export function flushPending(): Promise<void> {
   if (flushing) return flushing;
-  flushing = (async () => {
+  const run = (async () => {
+    // Yield first: if the body finished synchronously, a `finally` clearing `flushing`
+    // would run before the assignment below and leave a settled promise in the lock forever.
+    await Promise.resolve();
     try {
       let list = readPending();
       useNetStore.setState({ pendingCount: list.length, playerName: getPlayerName() });
@@ -148,11 +151,13 @@ export function flushPending(): Promise<void> {
       }
     } catch {
       /* never break the game */
-    } finally {
-      flushing = null;
     }
   })();
-  return flushing;
+  const p: Promise<void> = run.finally(() => {
+    if (flushing === p) flushing = null;
+  });
+  flushing = p;
+  return p;
 }
 
 /** Store the display name and submit anything that was waiting for it. */
