@@ -50,6 +50,8 @@ export interface Part {
   velJitter?: number;
   /** Cache renders by (m, len) and reuse them (drums/plucks); variants alternate by seed. */
   cacheVariants?: number;
+  /** Render the voice at half the sample rate (dark voices: pads, bass, kick, soft leads) - ~2x cheaper. */
+  half?: boolean;
 }
 
 export interface TrackDef {
@@ -218,9 +220,9 @@ function menuTrack(): TrackDef {
     delay: { beats: 0.75, feedback: 0.3, damp: 2200 },
     parts: [
       { name: 'pluck', voice: V.pluckWarm, notes: fingers, db: -11, rev: 0.35, dly: 0.12, jitter: 0.008, velJitter: 0.12, cacheVariants: 2 },
-      { name: 'pad', voice: V.padWarm, notes: chords([...V8, ...V8], 0, 1, 0.55, 1.02), db: -16, rev: 0.5, cacheVariants: 1 },
-      { name: 'bass', voice: V.bassSub, notes: bassNotes, db: -12, rev: 0.05, cacheVariants: 1 },
-      { name: 'lead', voice: V.ocarina, notes: tune, db: -10, rev: 0.45, dly: 0.25, jitter: 0.006 },
+      { name: 'pad', voice: V.padWarm, notes: chords([...V8, ...V8], 0, 1, 0.55, 1.02), db: -16, rev: 0.5, cacheVariants: 1, half: true },
+      { name: 'bass', voice: V.bassSub, notes: bassNotes, db: -12, rev: 0.05, cacheVariants: 1, half: true },
+      { name: 'lead', voice: V.ocarina, notes: tune, db: -10, rev: 0.45, dly: 0.25, jitter: 0.006, half: true },
       { name: 'sparkle', voice: V.bellShimmer, notes: sparkle, db: -19, rev: 0.6, dly: 0.3 },
       { name: 'crackle', voice: crackleVoice, notes: [0, 16, 32, 48].map((at) => ({ at, m: 0, len: 16, vel: 1 })), db: -27, rev: 0.05, cacheVariants: 1 },
     ],
@@ -252,16 +254,16 @@ function soilTrack(): TrackDef {
     delay: { beats: 0.75, feedback: 0.25, damp: 2500 },
     parts: [
       { name: 'marimba', voice: V.marimba, notes: marim, db: -11, rev: 0.25, dly: 0.12, jitter: 0.005, velJitter: 0.12, cacheVariants: 1 },
-      { name: 'bass', voice: V.bassRound, notes: bassNotes, db: -9, rev: 0.02, jitter: 0.003, velJitter: 0.08, cacheVariants: 1 },
-      { name: 'pad', voice: V.padWarm, notes: chords([...V8, ...V8], 0, 1, 0.5), db: -18, rev: 0.4, cacheVariants: 1 },
-      { name: 'kick', voice: V.kick, notes: drum('x.....x.x..x.... x.....x.x....o.', 16), db: -10, rev: 0.02, cacheVariants: 1 },
+      { name: 'bass', voice: V.bassRound, notes: bassNotes, db: -9, rev: 0.02, jitter: 0.003, velJitter: 0.08, cacheVariants: 1, half: true },
+      { name: 'pad', voice: V.padWarm, notes: chords([...V8, ...V8], 0, 1, 0.5), db: -18, rev: 0.4, cacheVariants: 1, half: true },
+      { name: 'kick', voice: V.kick, notes: drum('x.....x.x..x.... x.....x.x....o.', 16), db: -10, rev: 0.02, cacheVariants: 1, half: true },
       { name: 'clap', voice: V.clap, notes: drum('....x.......x...', 16), db: -15, rev: 0.25, jitter: 0.003, cacheVariants: 2 },
       { name: 'hat', voice: V.hat, notes: drum('-.o.-.o.-.o.-.ox', 16), db: -20, rev: 0.05, jitter: 0.003, velJitter: 0.15, cacheVariants: 3 },
       { name: 'lead', voice: V.whistle, notes: tune, db: -10, rev: 0.3, dly: 0.2, jitter: 0.006 },
       // intensity stem (8 bars, tiles x2)
       { name: 'shaker', stem: 'inten', voice: V.shaker, notes: drum('-o-x-o-x-o-x-oxo', 8), db: -17, rev: 0.08, jitter: 0.004, velJitter: 0.2, cacheVariants: 3 },
       { name: 'arp16', stem: 'inten', voice: V.marimbaShort, notes: arp(V8, [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 5, 4, 3, 2], 1, 0.5, 0.2), db: -14, rev: 0.25, dly: 0.1, velJitter: 0.15, cacheVariants: 1 },
-      { name: 'toms', stem: 'inten', voice: V.tom, notes: seq([[29, 50, 0.25, 0.7], [29.5, 47, 0.25, 0.7], [30, 45, 0.25, 0.8], [30.5, 43, 0.25, 0.8], [31, 40, 0.5, 0.9]]), db: -13, rev: 0.15, cacheVariants: 1 },
+      { name: 'toms', stem: 'inten', voice: V.tom, notes: seq([[29, 50, 0.25, 0.7], [29.5, 47, 0.25, 0.7], [30, 45, 0.25, 0.8], [30.5, 43, 0.25, 0.8], [31, 40, 0.5, 0.9]]), db: -13, rev: 0.15, cacheVariants: 1, half: true },
     ],
   };
 }
@@ -305,9 +307,9 @@ function stoneTrack(): TrackDef {
     delay: { beats: 0.75, feedback: 0.45, damp: 1800 },
     parts: [
       { name: 'pluck', voice: V.pluckGlass, notes: plucks, db: -12, rev: 0.6, dly: 0.35, jitter: 0.006, velJitter: 0.15, cacheVariants: 2 },
-      { name: 'pad', voice: V.padDark, notes: padNotes, db: -15, rev: 0.6, cacheVariants: 1 },
-      { name: 'bass', voice: V.bassSub, notes: bassNotes, db: -11, rev: 0.05, cacheVariants: 1 },
-      { name: 'kick', voice: V.kickSoft, notes: drum('x.........x..... x...............', 16), db: -12, rev: 0.1, cacheVariants: 1 },
+      { name: 'pad', voice: V.padDark, notes: padNotes, db: -15, rev: 0.6, cacheVariants: 1, half: true },
+      { name: 'bass', voice: V.bassSub, notes: bassNotes, db: -11, rev: 0.05, cacheVariants: 1, half: true },
+      { name: 'kick', voice: V.kickSoft, notes: drum('x.........x..... x...............', 16), db: -12, rev: 0.1, cacheVariants: 1, half: true },
       { name: 'snare', voice: V.clap, notes: drum('........x.......', 16), db: -15, rev: 0.7, cacheVariants: 2 },
       { name: 'hat', voice: V.hat, notes: drum('..-...-...-...o.', 16), db: -22, rev: 0.3, velJitter: 0.2, cacheVariants: 2 },
       { name: 'drips', voice: V.bellDrip, notes: drips, db: -18, rev: 0.8, dly: 0.4 },
@@ -342,13 +344,13 @@ function magmaTrack(): TrackDef {
     reverb: { size: 0.55, damp: 0.6, wet: 0.18 },
     delay: { beats: 0.5, feedback: 0.25, damp: 1800 },
     parts: [
-      { name: 'bass', voice: V.bassSaw, notes: bassNotes, db: -8, rev: 0.02, jitter: 0.002, velJitter: 0.06, cacheVariants: 1 },
-      { name: 'pad', voice: V.padEmber, notes: chords([...V8, ...V8].map((v) => [v[0], v[2]]), 0, 1, 0.55), db: -18, rev: 0.4, cacheVariants: 1 },
-      { name: 'kick', voice: V.kickHeavy, notes: drum('x...x...x...x...', 16), db: -9, rev: 0.03, cacheVariants: 1 },
+      { name: 'bass', voice: V.bassSaw, notes: bassNotes, db: -8, rev: 0.02, jitter: 0.002, velJitter: 0.06, cacheVariants: 1, half: true },
+      { name: 'pad', voice: V.padEmber, notes: chords([...V8, ...V8].map((v) => [v[0], v[2]]), 0, 1, 0.55), db: -18, rev: 0.4, cacheVariants: 1, half: true },
+      { name: 'kick', voice: V.kickHeavy, notes: drum('x...x...x...x...', 16), db: -9, rev: 0.03, cacheVariants: 1, half: true },
       { name: 'snare', voice: V.snareHeavy, notes: drum('....x.......x...', 16), db: -13, rev: 0.25, jitter: 0.002, cacheVariants: 2 },
       { name: 'hat', voice: V.hat, notes: drum('-o-x-o-x-o-x-o-o', 16), db: -20, rev: 0.05, velJitter: 0.15, jitter: 0.002, cacheVariants: 4 },
       { name: 'ohat', voice: V.ohat, notes: drum('..............x. ..............x. ..............x. ...........x..x.', 16), db: -23, rev: 0.1, cacheVariants: 1 },
-      { name: 'lead', voice: V.leadHot, notes: riff, db: -10, rev: 0.25, dly: 0.18, jitter: 0.003 },
+      { name: 'lead', voice: V.leadHot, notes: riff, db: -10, rev: 0.25, dly: 0.18, jitter: 0.003, half: true },
       // intensity stem
       { name: 'toms', stem: 'inten', voice: V.tom, notes: [
         ...drum('..x...x...x...x.', 8, 0, 45),
@@ -385,9 +387,9 @@ function crystalTrack(): TrackDef {
     delay: { beats: 0.75, feedback: 0.4, damp: 4000 },
     parts: [
       { name: 'bells', voice: V.bellGlass, notes: bells, db: -11, rev: 0.5, dly: 0.3, jitter: 0.004, velJitter: 0.12, cacheVariants: 1 },
-      { name: 'pad', voice: V.padBright, notes: chords([...V8, ...V8], 0, 1, 0.5, 1.05), db: -15, rev: 0.6, cacheVariants: 1 },
-      { name: 'bass', voice: V.bassSub, notes: bassNotes, db: -12, rev: 0.05, cacheVariants: 1 },
-      { name: 'kick', voice: V.kickSoft, notes: drum('x.......x.....-.', 16), db: -13, rev: 0.1, cacheVariants: 1 },
+      { name: 'pad', voice: V.padBright, notes: chords([...V8, ...V8], 0, 1, 0.5, 1.05), db: -15, rev: 0.6, cacheVariants: 1, half: true },
+      { name: 'bass', voice: V.bassSub, notes: bassNotes, db: -12, rev: 0.05, cacheVariants: 1, half: true },
+      { name: 'kick', voice: V.kickSoft, notes: drum('x.......x.....-.', 16), db: -13, rev: 0.1, cacheVariants: 1, half: true },
       { name: 'clap', voice: V.clap, notes: drum('....x.......x...', 16), db: -17, rev: 0.6, cacheVariants: 2 },
       { name: 'hat', voice: V.shaker, notes: drum('..-...-...-...-.', 16), db: -21, rev: 0.3, velJitter: 0.2, cacheVariants: 2 },
       { name: 'lead', voice: V.glassLead, notes: tune, db: -10, rev: 0.55, dly: 0.3, jitter: 0.004 },
@@ -442,12 +444,14 @@ function renderParts(def: TrackDef, parts: Part[], bars: number, sr: number, kee
       const key = `${note.m}|${note.len}|${variant}`;
       let s = p.cacheVariants ? cache.get(key) : undefined;
       if (!s) {
-        s = p.voice(sr, note.m, dur, 1000 + variant * 31 + (p.cacheVariants ? 0 : note.m));
+        const seed = 1000 + variant * 31 + (p.cacheVariants ? 0 : note.m);
+        s = p.half ? upsample2(p.voice(sr / 2, note.m, dur, seed)) : p.voice(sr, note.m, dur, seed);
         if (p.cacheVariants) cache.set(key, s);
       }
       const off = Math.round(t * sr);
       mixInto(buf, s, vel, ((off % n) + n) % n, true);
     });
+    removeMean(buf); // cyclic DC removal (seamless, unlike a high-pass with a cold start)
     const g = dbToGain(p.db) / Math.max(1e-6, activeRms(buf, sr));
     if (keepParts) keepParts[p.name] = scale(buf.slice(), g);
     addScaled(dry, buf, g);
@@ -462,6 +466,7 @@ function renderParts(def: TrackDef, parts: Part[], bars: number, sr: number, kee
       revSend[i] += d[i] * 0.5;
     }
   }
+  removeMean(revSend);
   // Reverb runs at half rate (its damped tail has little energy above ~5 kHz): ~2x cheaper.
   const half = new Float32Array(Math.ceil(n / 2));
   for (let i = 0; i < half.length; i++) half[i] = 0.5 * (revSend[2 * i] + (revSend[2 * i + 1] ?? revSend[0]));
@@ -473,7 +478,26 @@ function renderParts(def: TrackDef, parts: Part[], bars: number, sr: number, kee
     const w = i & 1 ? 0.5 * (wet[j] + wet[(j + 1) % m]) : wet[j];
     dry[i] += w * wg;
   }
+  removeMean(dry);
   return dry;
+}
+
+/** 2x linear-interpolation upsample (for voices rendered at half rate; they are low-passed well below Nyquist). */
+function upsample2(b: Float32Array): Float32Array {
+  const out = new Float32Array(b.length * 2);
+  for (let i = 0; i < b.length; i++) {
+    const a = b[i];
+    out[2 * i] = a;
+    out[2 * i + 1] = i + 1 < b.length ? 0.5 * (a + b[i + 1]) : a * 0.5;
+  }
+  return out;
+}
+
+function removeMean(b: Float32Array) {
+  let m = 0;
+  for (let i = 0; i < b.length; i++) m += b[i];
+  m /= b.length;
+  for (let i = 0; i < b.length; i++) b[i] -= m;
 }
 
 function addScaled(dst: Float32Array, src: Float32Array, g: number) {

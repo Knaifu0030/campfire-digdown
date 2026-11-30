@@ -163,6 +163,8 @@ export const renderStats = {
   allDoneMs: 0,
   /** Wall-clock ms until the SFX set was ready. */
   sfxReadyMs: 0,
+  /** Wall-clock ms until the startup set (all SFX + menu + Surface Soil) was ready. */
+  startupReadyMs: 0,
   /** Sum of per-job synthesis time (ms) and per-job details. */
   totalRenderMs: 0,
   jobs: {} as Record<string, number>,
@@ -209,54 +211,104 @@ function accept(res: RenderResult) {
     trackReadyListeners.forEach((l) => l(res.id));
     onMusicTrackReady(res.id);
   }
+  if (!renderStats.startupReadyMs && sfxBank.size === SFX_IDS.length && trackBank.has('menu') && trackBank.has('soil')) {
+    renderStats.startupReadyMs = performance.now() - renderStats.startedAt;
+  }
   if (--jobsLeft === 0) renderStats.allDoneMs = performance.now() - renderStats.startedAt;
 }
 
-function jobQueue(): RenderJob[] {
+/**
+ * Render lanes in priority order. With 2+ spare cores, two workers run in parallel:
+ * lane 0 = SFX (UI blips first), lane 1 = menu theme then Surface Soil. The deeper biome tracks
+ * are deferred (renderDeepTracks) until a run starts or the menu has been idle a few seconds.
+ */
+function jobLanes(): RenderJob[][] {
   const early = SFX_IDS.filter((id) => (SFX_RECIPES[id] as SfxRecipe).early);
   const rest = SFX_IDS.filter((id) => !(SFX_RECIPES[id] as SfxRecipe).early);
-  return [
-    ...early.map((id) => ({ kind: 'sfx', id }) as RenderJob),
-    ...rest.map((id) => ({ kind: 'sfx', id }) as RenderJob),
-    ...TRACK_IDS.map((id) => ({ kind: 'track', id }) as RenderJob),
-  ];
+  const sfx = [...early, ...rest].map((id) => ({ kind: 'sfx', id }) as RenderJob);
+  const tracks = (['menu', 'soil'] as TrackId[]).map((id) => ({ kind: 'track', id }) as RenderJob);
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2;
+  if (cores < 3) return [[...sfx, ...tracks]];
+  return [sfx, tracks];
 }
 
-function runOnMainThread(queue: RenderJob[]) {
-  renderStats.mode = 'main';
+const DEEP_TRACKS: TrackId[] = TRACK_IDS.filter((id) => id !== 'menu' && id !== 'soil');
+
+function missing(j: RenderJob) {
+  return j.kind === 'sfx' ? !sfxBank.has(j.id) : !trackBank.has(j.id);
+}
+
+const mainQueue: RenderJob[] = [];
+let mainRunning = false;
+
+function runOnMainThread(jobs: RenderJob[]) {
+  renderStats.mode = renderStats.mode === 'worker' ? 'worker' : 'main';
+  mainQueue.push(...jobs);
+  if (mainRunning) return;
+  mainRunning = true;
   const step = () => {
-    const job = queue.shift();
-    if (!job) return;
-    accept(runJob(job));
+    const job = mainQueue.shift();
+    if (!job) {
+      mainRunning = false;
+      return;
+    }
+    if (missing(job)) accept(runJob(job));
     setTimeout(step, 16);
   };
   setTimeout(step, 50);
 }
 
-/** Start rendering every sound (idempotent). */
+interface Lane {
+  worker: Worker | null;
+  owed: RenderJob[];
+}
+const lanes: Lane[] = [];
+
+function post(lane: Lane, jobs: RenderJob[]) {
+  lane.owed.push(...jobs);
+  if (lane.worker) jobs.forEach((j) => lane.worker!.postMessage(j));
+  else runOnMainThread(jobs);
+}
+
+/** Start rendering SFX + menu + Surface Soil (idempotent). */
 export function startRendering() {
   if (renderingStarted || !getGraph()) return;
   renderingStarted = true;
   renderStats.startedAt = performance.now();
-  const queue = jobQueue();
-  jobsLeft = queue.length;
-  try {
-    if (typeof Worker === 'undefined') throw new Error('no worker');
-    const worker = new Worker(new URL('./renderWorker.ts', import.meta.url), { type: 'module' });
-    renderStats.mode = 'worker';
-    let failed = false;
-    worker.onmessage = (e: MessageEvent<RenderResult>) => accept(e.data);
-    worker.onerror = () => {
-      if (failed) return;
-      failed = true;
-      worker.terminate();
-      // fall back for whatever is still missing
-      runOnMainThread(queue.filter((j) => (j.kind === 'sfx' ? !sfxBank.has(j.id) : !trackBank.has(j.id))));
-    };
-    queue.forEach((j) => worker.postMessage(j));
-  } catch {
-    runOnMainThread(queue);
+  const plan = jobLanes();
+  jobsLeft = plan.reduce((n, l) => n + l.length, 0) + DEEP_TRACKS.length;
+  renderStats.mode = typeof Worker === 'undefined' ? 'main' : 'worker';
+  for (const jobs of plan) {
+    const lane: Lane = { worker: null, owed: [] };
+    if (typeof Worker !== 'undefined') {
+      try {
+        const worker = new Worker(new URL('./renderWorker.ts', import.meta.url), { type: 'module' });
+        lane.worker = worker;
+        worker.onmessage = (e: MessageEvent<RenderResult>) => accept(e.data);
+        worker.onerror = () => {
+          if (!lane.worker) return;
+          lane.worker = null;
+          worker.terminate();
+          runOnMainThread(lane.owed.filter(missing)); // fall back for whatever this lane still owes
+        };
+      } catch {
+        lane.worker = null;
+      }
+    }
+    lanes.push(lane);
+    post(lane, jobs);
   }
+  // Deep biomes: on the first run, or after the menu has idled for a while.
+  setTimeout(renderDeepTracks, 6000);
+}
+
+let deepRequested = false;
+
+/** Queue the Stone / Molten / Crystal tracks (idempotent; called when a run starts). */
+export function renderDeepTracks() {
+  if (deepRequested || !renderingStarted) return;
+  deepRequested = true;
+  DEEP_TRACKS.forEach((id, i) => post(lanes[i % lanes.length], [{ kind: 'track', id }]));
 }
 
 /* ------------------------------------------------------------------ */

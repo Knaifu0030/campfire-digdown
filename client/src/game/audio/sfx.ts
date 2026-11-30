@@ -81,7 +81,7 @@ function noiseLayer(
   for (let i = 0; i < out.length; i++) {
     const t = i / sr;
     if ((i & 15) === 0) bq.set(freq(t), q);
-    const n = pn ? pn.next() * 3 : rng.bi();
+    const n = pn ? pn.next() * 5.45 : rng.bi();
     out[i] += bq.process(n) * env(t) * gain;
   }
 }

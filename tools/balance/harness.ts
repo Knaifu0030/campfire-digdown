@@ -20,6 +20,12 @@ export interface RunRecord {
   deathPattern: string;
   /** Death happened on a forced-dash row (safe path crosses cracked rock there). */
   deathOnDashRow: boolean;
+  /** World event active at death ('none' if none / survived), speed burst running, death speed in rows/s. */
+  deathEvent: string;
+  deathBurst: boolean;
+  deathRowsPerSec: number;
+  /** Seconds each world event was active during the run. */
+  eventTime: Record<string, number>;
   nearMisses: number;
   crackedSmashed: number;
   tnt: number;
@@ -95,6 +101,10 @@ export function runOne(seed: number, profile: BotProfile, opts: RunOptions): Run
   let deathRow = -1;
   let deathPattern = '';
   let deathOnDashRow = false;
+  let deathEvent = 'none';
+  let deathBurst = false;
+  let deathRowsPerSec = 0;
+  const eventTime: Record<string, number> = {};
   const maxTicks = Math.ceil(opts.maxTime / FIXED_DT);
 
   for (let i = 0; i < maxTicks; i++) {
@@ -102,6 +112,8 @@ export function runOne(seed: number, profile: BotProfile, opts: RunOptions): Run
     stepSim(FIXED_DT, input, s);
 
     const p = s.player;
+    const evNow = s.worldEvent.active;
+    if (evNow !== GameEvent.NONE) eventTime[evNow] = (eventTime[evNow] ?? 0) + FIXED_DT;
     // rows entered this tick
     while (seenRow < p.lastCheckedRow) {
       seenRow++;
@@ -137,6 +149,9 @@ export function runOne(seed: number, profile: BotProfile, opts: RunOptions): Run
           const pi = gen.patternIndexAt(e.row);
           deathPattern = pi >= 0 ? PATTERN_IDS[pi] : 'start';
           deathOnDashRow = gen.dashRowAt(e.row);
+          deathEvent = s.worldEvent.active;
+          deathBurst = s.powerups.speedBurst > 0;
+          deathRowsPerSec = p.speed / 1.1;
           if (opts.captureDeath) {
             let dump = '';
             for (let r = e.row - 14; r <= e.row + 4; r++) {
@@ -185,6 +200,10 @@ export function runOne(seed: number, profile: BotProfile, opts: RunOptions): Run
     deathRow,
     deathPattern,
     deathOnDashRow,
+    deathEvent,
+    deathBurst,
+    deathRowsPerSec,
+    eventTime,
     nearMisses: s.stats.nearMisses,
     crackedSmashed: s.stats.crackedSmashed,
     tnt: s.stats.tntExploded,

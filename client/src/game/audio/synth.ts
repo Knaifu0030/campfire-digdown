@@ -151,7 +151,7 @@ export function whiteNoise(seconds: number, sr: number, seed: number): Buf {
   return out;
 }
 
-/** Pink noise (Paul Kellet's refined filter), roughly unit peak. */
+/** Pink noise (Paul Kellet's refined filter), RMS ~0.1, peak typically < 0.8. */
 export class PinkNoise {
   private b = [0, 0, 0, 0, 0, 0, 0];
   constructor(private rng: Rng) {}
@@ -166,7 +166,7 @@ export class PinkNoise {
     b[5] = -0.7616 * b[5] - w * 0.016898;
     const y = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362;
     b[6] = w * 0.115926;
-    return y * 0.2;
+    return y * 0.11;
   }
 }
 

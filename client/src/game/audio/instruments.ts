@@ -244,13 +244,14 @@ export function lead(sr: number, freq: number, dur: number, vel: number, o: Lead
   const lp = new Biquad(sr, 'lowpass', o.cutoff ?? 2400, 0.7);
   const bp = new Biquad(sr, 'bandpass', freq * 2, 2);
   const noise = new Rng(o.seed ?? 3);
+  const dc = new OnePole(sr, 25);
   for (let i = 0; i < out.length; i++) {
     const t = i / sr;
     const vibAmt = vib * Math.min(1, Math.max(0, (t - 0.18) / 0.25));
     const f = freq * (1 + 0.0578 * vibAmt * Math.sin(TAU * 5.3 * t));
     const env = adsr(t, attack, 0.15, 0.75, release, dur);
     const x = tri.next(f) * (1 - sq) + sqr.next(f) * sq * 0.6 + bp.process(noise.bi()) * breath;
-    out[i] = lp.process(x) * env * vel * 0.7;
+    out[i] = dc.hp(lp.process(x)) * env * vel * 0.7;
   }
   return out;
 }
@@ -389,6 +390,6 @@ export function crackle(sr: number, seconds: number, density: number, seed = 21)
   const pink = new PinkNoise(rng);
   const lp = new OnePole(sr, 2500);
   const popLp = new OnePole(sr, 4500);
-  for (let i = 0; i < out.length; i++) out[i] = popLp.lp(hp.process(out[i])) + lp.lp(pink.next()) * 0.05;
+  for (let i = 0; i < out.length; i++) out[i] = popLp.lp(hp.process(out[i])) + lp.lp(pink.next()) * 0.09;
   return out;
 }

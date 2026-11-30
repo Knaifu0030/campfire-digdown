@@ -71,7 +71,7 @@ export function Logo({ variant = 'full', height, width, className, style, title 
   }
 
   return (
-    <svg role="img" aria-label={title} viewBox="0 0 560 190" height={height} width={width ?? (height === undefined ? '100%' : undefined)} className={className} style={style}>
+    <svg role="img" aria-label={title} viewBox="0 0 560 156" height={height} width={width ?? (height === undefined ? '100%' : undefined)} className={className} style={style}>
       <title>{title}</title>
       {defs}
       <g fontFamily={FONT} fontSize="104" textAnchor="middle" fontWeight="700" strokeLinejoin="round">
@@ -81,12 +81,11 @@ export function Logo({ variant = 'full', height, width, className, style, title 
         <text x="408" y="104" fill={`url(#${id}-gold)`}>DOWN</text>
       </g>
       {/* shovel diving between the words */}
-      <g transform="translate(282 62) scale(0.78)">
-        <ellipse cx="0" cy="62" rx="26" ry="6" fill="#000" opacity="0.35" />
+      <g transform="translate(282 70) scale(1.0)">
         <Shovel id={id} />
       </g>
       {/* strata underline */}
-      <g>
+      <g transform="translate(0 -26)">
         <path d="M18 138h524l-10 12H28z" fill="#7a5030" />
         <path d="M18 138h524l-4 5H22z" fill="#7fa650" />
         <path d="M44 156h472l-8 10H52z" fill="#523320" />

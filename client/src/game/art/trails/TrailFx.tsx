@@ -122,7 +122,7 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
     const c = palette[(Math.random() * palette.length) | 0];
     const wide = dash ? 1.4 : 1;
     pool.px[i] = x + (Math.random() - 0.5) * 0.7;
-    pool.py[i] = y + 0.1 + Math.random() * 0.7;
+    pool.py[i] = y - 0.45 + Math.random() * 1.05;
     pool.pz[i] = 0.1 + Math.random() * 0.5;
     pool.vx[i] = (Math.random() - 0.5) * cfg.spreadX * wide;
     pool.vy[i] = cfg.kickY * (0.6 + Math.random() * 0.8) * (dash ? 1.4 : 1);

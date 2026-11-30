@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   Biquad, Osc, Rng, adsr, dominantFrequency, encodeWav, makeBuf, mixInto, peak, percEnv, pinkNoise,
-  reverbWet, delayWet, rms, softLimit, whiteNoise, wavDataUri, energyBelow,
+  reverbWet, delayWet, rms, softLimit, whiteNoise, wavDataUri, energyBelow, magnitudeSpectrum,
 } from '../synth';
 
 const SR = 22050;
@@ -63,14 +63,19 @@ describe('synth toolkit', () => {
       nv[i] = 2 * ph - 1;
       ph = (ph + f / SR) % 1;
     }
-    // energy that is not at harmonics of f (alias) measured with a band between harmonics
+    // energy in spectrum bins away from the true harmonics of f = aliasing
     const bandAlias = (b: Float32Array) => {
-      const lp = new Biquad(SR, 'bandpass', 1500, 4);
+      const size = 8192;
+      const mag = magnitudeSpectrum(b, 0, size);
       let e = 0;
-      for (let i = 0; i < b.length; i++) e += lp.process(b[i]) ** 2;
+      for (let i = 1; i < mag.length; i++) {
+        const hz = (i * SR) / size;
+        const h = hz / f;
+        if (Math.abs(h - Math.round(h)) * f > 40) e += mag[i] * mag[i];
+      }
       return e;
     };
-    expect(bandAlias(bl)).toBeLessThan(bandAlias(nv) * 0.5);
+    expect(bandAlias(bl)).toBeLessThan(bandAlias(nv) * 0.25);
   });
 
   it('ADSR envelope shape', () => {
@@ -144,7 +149,7 @@ describe('synth toolkit', () => {
     // the tail of the late impulse must appear at the start
     expect(rms(w, 0, 2000)).toBeGreaterThan(1e-4);
     const dly = delayWet(x, SR, 0.25, 0.5, 3000, { loop: true });
-    expect(Math.abs(dly[SR * 0.25 - 100])).toBeGreaterThan(0.1); // echo wrapped to 0.25s - 100
+    expect(Math.abs(dly[Math.round(SR * 0.25) - 100])).toBeGreaterThan(0.1); // echo wrapped to 0.25s - 100
     const nl = reverbWet(x, SR, 0.8, 0.4, { tail: 0.5 });
     expect(nl.length).toBe(n + SR * 0.5);
   });

@@ -17,7 +17,7 @@ import { useGameStore } from '../useGameStore';
 import { GEM_NOTES } from './sfx';
 import type { SfxId } from './sfx';
 import type { TrackId } from './music';
-import { audioTime, duckMusic, playSfx, setLoop, setLoopRate, setMusicTrack, setStemLevel, type PlayOpts } from './engine';
+import { audioTime, duckMusic, playSfx, renderDeepTracks, setLoop, setLoopRate, setMusicTrack, setStemLevel, type PlayOpts } from './engine';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -189,6 +189,7 @@ function onStore(s: ReturnType<typeof useGameStore.getState>, prev: ReturnType<t
   if (s.phase !== prev.phase) {
     clearPending();
     if (s.phase === 'playing') {
+      renderDeepTracks();
       combo = 0;
       gemStep = 0;
       nextGemAt = 0;
@@ -233,6 +234,11 @@ export function startDirector() {
   useGameStore.subscribe(onStore);
   syncTrack();
   if (typeof window !== 'undefined') window.setInterval(tick, 100);
+}
+
+/** Dev/test hook: feed a synthetic sim event through the same mapping as the live sim. */
+export function debugSimEvent(e: SimEvent) {
+  onSimEvent(e);
 }
 
 let moveFlip = 0;

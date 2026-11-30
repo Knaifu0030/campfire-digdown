@@ -102,10 +102,16 @@ describe('music', () => {
       expect(peak(b)).toBeLessThan(0.96);
       // seam: the jump from the last sample back to the first is no bigger than a typical step
       expect(Math.abs(b[b.length - 1] - b[0])).toBeLessThanOrEqual(stepP999(b));
-      // no DC jump across the seam (20 ms means)
+      // no DC jump across the seam: the change in 20 ms window means across the seam is no
+      // bigger than between neighbouring windows anywhere else in the loop
       const k = Math.round(0.02 * t.sr);
-      const mean = (s: number, e: number) => b.subarray(s, e).reduce((a, x) => a + x, 0) / (e - s);
-      expect(Math.abs(mean(0, k) - mean(b.length - k, b.length))).toBeLessThan(0.05);
+      const means: number[] = [];
+      for (let s = 0; s + k <= b.length; s += k) means.push(b.subarray(s, s + k).reduce((a, x) => a + x, 0) / k);
+      const diffs = means.slice(1).map((m, i) => Math.abs(m - means[i])).sort((x, y) => x - y);
+      const seamJump = Math.abs(means[0] - means[means.length - 1]);
+      expect(seamJump).toBeLessThanOrEqual(diffs[diffs.length - 1]);
+      // and no overall DC offset
+      expect(Math.abs(b.reduce((a, x) => a + x, 0) / b.length)).toBeLessThan(0.01);
     }
     expect(rms(t.main)).toBeGreaterThan(0.05);
   }, 30000);

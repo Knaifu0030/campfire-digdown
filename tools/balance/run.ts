@@ -18,7 +18,7 @@ import { MISSION_TEMPLATES } from '../../client/src/game/meta/missions';
 import type { RunResult } from '../../client/src/game/meta/runResult';
 import type { RunModifiers } from '../../client/src/game/sim/modifiers';
 import { Rng } from '../../client/src/game/sim/rng';
-import { PROFILES, cleanVariant, type BotProfile } from './bots';
+import { PROFILES, cleanVariant, carefulVariant, type BotProfile } from './bots';
 import { runOne, type RunRecord, type DeathInfo, N_PATTERNS } from './harness';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -100,6 +100,10 @@ interface SetSummary {
   deaths100ByPattern: { id: string; deaths: number; shareOfDeaths: number; encounters: number; per1000: number }[];
   dashWall: { rowsMet: number; deathsOnWalls: number; deathRate: number; runsMeetingWall: number; runsDiedOnWall: number };
   crackedDeathsOffWall: number;
+  /** Share of deaths per world event active at death, and share of alive-time each event was active. */
+  deathsByEvent: Record<string, number>;
+  eventTimeShare: Record<string, number>;
+  deathsFast: number;
 }
 
 function summarise(key: string, profile: BotProfile, upgrades: UpgradeLevels | null, recs: RunRecord[]): SetSummary {
@@ -152,6 +156,13 @@ function summarise(key: string, profile: BotProfile, upgrades: UpgradeLevels | n
     else if (r.cause === 'cracked') crackedOff++;
   }
   const wallEnc = rowsMet + deathsOnWalls;
+  const evDeaths: Record<string, number> = {};
+  const evTime: Record<string, number> = {};
+  for (const r of recs) {
+    if (r.cause !== 'survived') evDeaths[r.deathEvent] = (evDeaths[r.deathEvent] ?? 0) + (100 / Math.max(1, deaths));
+    for (const [k, v] of Object.entries(r.eventTime)) evTime[k] = (evTime[k] ?? 0) + v;
+  }
+  for (const k of Object.keys(evTime)) evTime[k] = (evTime[k] / Math.max(1e-9, totalTime)) * 100;
 
   return {
     key, profile, upgrades, n,
@@ -173,6 +184,9 @@ function summarise(key: string, profile: BotProfile, upgrades: UpgradeLevels | n
     deaths100ByPattern: rank(deaths100By, enc100Total, deaths100),
     dashWall: { rowsMet, deathsOnWalls, deathRate: wallEnc ? (deathsOnWalls / wallEnc) * 100 : 0, runsMeetingWall: runsMeeting, runsDiedOnWall: runsDied },
     crackedDeathsOffWall: crackedOff,
+    deathsByEvent: evDeaths,
+    eventTimeShare: evTime,
+    deathsFast: deaths ? (recs.filter((r) => r.cause !== 'survived' && (r.deathBurst || r.deathEvent === 'speed_tunnel')).length / deaths) * 100 : 0,
   };
 }
 
@@ -189,6 +203,7 @@ function printSummary(s: SetSummary): void {
   L.push(`per run: nearMiss ${f1(s.perRun.nearMisses)} cracked ${f1(s.perRun.crackedSmashed)} tnt ${f1(s.perRun.tnt)} lava ${f1(s.perRun.lavaTouches)} dashes ${f1(s.perRun.dashes)}${s.perRun.revives ? ` revives ${f2(s.perRun.revives)}` : ''} | bot mistakes ${f1(s.perRun.mistakes)}/${f0(s.perRun.decisions)} decisions`);
   L.push(`deaths by pattern (top 8): ` + s.deathsByPattern.slice(0, 8).map((x) => `${x.id} ${f0(x.deaths)} (${f0(x.shareOfDeaths)}%, ${f1(x.per1000)}/1000enc)`).join('; '));
   L.push(`by deaths/1000 encounters (>=10 deaths): ` + s.deathsByPattern.filter((x) => x.deaths >= 10).sort((a, b) => b.per1000 - a.per1000).slice(0, 6).map((x) => `${x.id} ${f1(x.per1000)}`).join('; '));
+  L.push(`deaths by active event (% of deaths | % of alive time): ` + Object.keys({ ...s.deathsByEvent, ...s.eventTimeShare }).map((k) => `${k} ${f0(s.deathsByEvent[k] ?? 0)}|${f0(s.eventTimeShare[k] ?? 0)}`).join('  ') + `; deaths with speed burst/tunnel ${f0(s.deathsFast)}%`);
   console.log(L.join('\n'));
 }
 
@@ -199,9 +214,32 @@ mkdirSync(OUT, { recursive: true });
 
 if (DUMP) {
   const [pname, seedStr] = DUMP.split(':');
-  const prof = PROFILES[pname] ?? cleanVariant(PROFILES[pname.replace('-clean', '')]);
+  const prof = PROFILES[pname] ?? (pname.endsWith('-careful') ? carefulVariant(PROFILES[pname.replace('-careful', '')]) : cleanVariant(PROFILES[pname.replace('-clean', '')]));
   const r = runOne(Number(seedStr), prof, { maxTime: MAX_TIME, captureDeath: (d) => { console.log(d, '\n' + d.dumpLive); } });
   console.log(`depth ${r.depth} time ${f1(r.time)} cause ${r.cause} pattern ${r.deathPattern}`);
+  process.exit(0);
+}
+
+if (arg('sweep', '')) {
+  // npm run balance -- --sweep mistakeRate --profile average --n 150   (also: greed, reactionDelay, timingJitter)
+  const field = arg('sweep', '') as keyof BotProfile;
+  const base = PROFILES[arg('profile', 'average')];
+  const values: Record<string, number[]> = {
+    mistakeRate: [0, 0.01, 0.02, 0.04, 0.08, 0.12, 0.2, 0.3],
+    greed: [0, 0.4, 1, 1.8, 3],
+    reactionDelay: [0, 0.1, 0.2, 0.3, 0.45, 0.6],
+    timingJitter: [0, 0.02, 0.05, 0.1, 0.2],
+    minActionInterval: [0.05, 0.1, 0.15, 0.22, 0.3, 0.4],
+  };
+  console.log(`sweep of ${field} on '${base.name}' (n=${N}); other fields as the profile`);
+  console.log(`${padr(String(field), 14)}${pad('depth med', 10)}${pad('p10', 7)}${pad('p90', 7)}${pad('time med', 9)}${pad('gems/run', 9)}${pad('gems/min', 9)}${pad('>=100', 7)}${pad('>=300', 7)}${pad('>=600', 7)}`);
+  for (const v of values[field as string] ?? []) {
+    const prof = { ...base, [field]: v } as BotProfile;
+    const rs: RunRecord[] = [];
+    for (let i = 0; i < N; i++) rs.push(runOne(SEED0 + i, prof, { maxTime: MAX_TIME }));
+    const sm = summarise('sweep', prof, null, rs);
+    console.log(`${padr(String(v), 14)}${pad(f0(sm.depth.median), 10)}${pad(f0(sm.depth.p10), 7)}${pad(f0(sm.depth.p90), 7)}${pad(f0(sm.time.median), 9)}${pad(f1(sm.gems.mean), 9)}${pad(f1(sm.gemsPerMin), 9)}${pad(f0(sm.survival[100]) + '%', 7)}${pad(f0(sm.survival[300]) + '%', 7)}${pad(f0(sm.survival[600]) + '%', 7)}`);
+  }
   process.exit(0);
 }
 
@@ -216,6 +254,7 @@ const defs: SetDef[] = [
 ];
 if (!NO_CLEAN) {
   for (const k of ['novice', 'average', 'expert']) defs.push({ key: `${k}-clean`, profile: cleanVariant(PROFILES[k]), levels: null });
+  for (const k of ['novice', 'average', 'expert']) defs.push({ key: `${k}-careful`, profile: carefulVariant(PROFILES[k]), levels: null });
 }
 const active = defs.filter((d) => ONLY.length === 0 || ONLY.includes(d.key));
 

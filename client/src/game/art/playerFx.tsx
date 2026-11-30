@@ -68,7 +68,7 @@ export const ShieldBubble = forwardRef<ShieldHandle, { radius: number }>(functio
       },
     });
     const eg = new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(radius * 1.003, 1), 1);
-    const em = new THREE.LineBasicMaterial({ color: new THREE.Color('#8fd0ff'), transparent: true, opacity: 0.2, toneMapped: false, depthWrite: false });
+    const em = new THREE.LineBasicMaterial({ color: new THREE.Color('#8fd0ff'), transparent: true, opacity: 0.14, toneMapped: false, depthWrite: false });
     return { geo: g, edgeGeo: eg, mat: m, edgeMat: em };
   }, [radius]);
 
@@ -93,7 +93,7 @@ export const ShieldBubble = forwardRef<ShieldHandle, { radius: number }>(functio
       // Flicker when the shield is about to expire (urgency 0..1).
       const flick = urgency > 0 ? 0.55 + 0.45 * Math.sin(t * (14 + urgency * 14)) : 1;
       mat.uniforms.uAlpha.value = flick;
-      edgeMat.opacity = 0.2 * flick;
+      edgeMat.opacity = 0.14 * flick;
     },
   }));
 

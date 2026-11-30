@@ -62,8 +62,8 @@ export interface BotProfile {
 
 export const PROFILES: Record<string, BotProfile> = {
   novice: {
-    name: 'novice', reactionDelay: 0.30, minActionInterval: 0.22, mistakeRate: 0.10, timingJitter: 0.06,
-    lookahead: 8, greed: 0.45, prudence: 0.3, powerupGreed: 0.6, dashSkill: 0.75, voluntaryDash: false, dashJitter: 0.07, lavaBlind: 0.2,
+    name: 'novice', reactionDelay: 0.30, minActionInterval: 0.22, mistakeRate: 0.20, timingJitter: 0.08,
+    lookahead: 7, greed: 0.45, prudence: 0.2, powerupGreed: 0.6, dashSkill: 0.6, voluntaryDash: false, dashJitter: 0.07, lavaBlind: 0.2,
   },
   average: {
     name: 'average', reactionDelay: 0.20, minActionInterval: 0.15, mistakeRate: 0.04, timingJitter: 0.035,
@@ -82,6 +82,13 @@ export const PROFILES: Record<string, BotProfile> = {
 /** Same reaction/press limits as the named profile, but never makes a mistake (isolates level difficulty). */
 export function cleanVariant(base: BotProfile): BotProfile {
   return { ...base, name: base.name + '-clean', mistakeRate: 0, timingJitter: 0, dashSkill: 1, dashJitter: 0, lavaBlind: 0 };
+}
+
+/** Same human limits (reaction, press rate, lookahead) but a survival-first, mistake-free player: isolates what the LEVEL demands. */
+export function carefulVariant(base: BotProfile): BotProfile {
+  return {
+    ...cleanVariant(base), name: base.name + '-careful', greed: 0.4, prudence: 2.0, powerupGreed: 1.0, voluntaryDash: false,
+  };
 }
 
 function hash01(a: number, b: number, c: number): number {

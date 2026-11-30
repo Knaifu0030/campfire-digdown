@@ -10,7 +10,7 @@
  *   window.__audioDebug()       counts per sfx, music state, render timings + memory
  */
 import { debugState, installLifecycle, startRendering, toggleMuted } from './engine';
-import { startDirector } from './director';
+import { debugSimEvent, startDirector, uiSfx } from './director';
 import { wavDataUri } from './synth';
 
 export {
@@ -64,4 +64,9 @@ export function initAudio() {
 
   // Debug/testing hook.
   (window as unknown as { __audioDebug?: () => unknown }).__audioDebug = debugState;
+  if (import.meta.env.DEV) {
+    const w = window as unknown as { __audioUi?: typeof uiSfx; __audioSimEvent?: typeof debugSimEvent };
+    w.__audioUi = uiSfx;
+    w.__audioSimEvent = debugSimEvent;
+  }
 }
