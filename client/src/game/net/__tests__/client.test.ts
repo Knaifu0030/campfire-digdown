@@ -136,6 +136,17 @@ describe('net client', () => {
     expect(net.useNetStore.getState()).toMatchObject({ status: 'needs-name', pendingCount: 1 });
   });
 
+  it('resets a stale status when a run finishes without a replay', async () => {
+    mockStorage({ 'digdown.net.name': 'Me' });
+    mockFetch(() => ({ status: 200, body: okResponse(5) }));
+    const net = await import('..');
+    net.onRunFinished(replay(1));
+    await net.flushPending();
+    expect(net.useNetStore.getState().status).toBe('submitted');
+    net.onRunFinished(null);
+    expect(net.useNetStore.getState()).toMatchObject({ status: 'idle', lastSubmission: null, lastError: null });
+  });
+
   it('survives broken storage and a broken fetch', async () => {
     vi.stubGlobal('localStorage', {
       getItem: () => {

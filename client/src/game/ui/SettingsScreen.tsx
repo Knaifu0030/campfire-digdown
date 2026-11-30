@@ -95,9 +95,9 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
           </Section>
 
           <Section title="Display" icon="settings">
-            <Row stack label="Graphics quality" hint={qualityChanged ? 'Saved. Some effects apply fully on the next run or after a reload.' : 'Low trims shadows, debris and props for slower devices.'}>
+            <Row stack label="Graphics quality" hint={qualityChanged ? 'Saved. Some effects apply fully on the next run or after a reload.' : 'Auto adjusts detail to keep the game smooth. Low always uses the lightest settings.'}>
               <Segmented label="Graphics quality" value={st.quality} onChange={(v) => { st.set({ quality: v }); setQualityChanged(true); }}
-                options={[{ value: 'high', label: 'High' }, { value: 'low', label: 'Low' }]} />
+                options={[{ value: 'high', label: 'Auto' }, { value: 'low', label: 'Low' }]} />
             </Row>
             {qualityChanged && !inGame && (
               <div style={{ padding: '0 4px 8px', display: 'flex', justifyContent: 'flex-end' }}>

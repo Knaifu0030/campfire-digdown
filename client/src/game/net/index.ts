@@ -197,7 +197,11 @@ export function onRunFinished(replay: Replay | null, claimed?: { score: number; 
       useNetStore.setState({ status: 'disabled', lastSubmission: null, lastError: null });
       return;
     }
-    if (!replay) return;
+    if (!replay) {
+      // Nothing to submit: don't leave the previous run's submitted/error state on the next game-over screen.
+      useNetStore.setState({ status: 'idle', lastSubmission: null, lastError: null });
+      return;
+    }
     let encoded: string;
     try {
       encoded = encodeReplay(replay);

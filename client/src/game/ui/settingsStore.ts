@@ -1,7 +1,7 @@
 /**
  * Persisted player settings (localStorage `digdown.settings.v1`).
  *
- *   quality              'high' | 'low'   graphics quality (also mirrored into art/quality.ts)
+ *   quality              'high' | 'low'   graphics quality ('high' = Auto: frame-time governor starting at the top tier; 'low' = pinned lowest tier; shown as Auto / Low) (also mirrored into art/quality.ts)
  *   reducedMotion        boolean          default from prefers-reduced-motion; mirrored to <html data-rm="1">
  *   screenShake          0..1             camera/FX shake multiplier (other code reads it)
  *   showTouchControls    'auto'|'on'|'off'  auto = only on touch devices
