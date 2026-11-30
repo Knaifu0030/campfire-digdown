@@ -168,13 +168,14 @@ describe('store/session run lifecycle (mocked localStorage)', () => {
   });
 
   it('store actions persist purchases and selections and report reasons', async () => {
-    const { useGameStore, data } = await load(knownSave({ totalGems: 400, lifetimeGems: 400 }));
+    const G = UPGRADES.magnetDuration.cost(0)! + 400; // enough for one magnet level + the 300-gem pickaxe, not for revive
+    const { useGameStore, data } = await load(knownSave({ totalGems: G, lifetimeGems: G }));
     const st = () => useGameStore.getState();
     expect(st().buyUpgrade('revive')).toEqual({ ok: false, reason: 'insufficient' });
     expect(st().buyUpgrade('magnetDuration')).toEqual({ ok: true });
     const cost = UPGRADES.magnetDuration.cost(0)!;
     expect(st().meta.upgrades.magnetDuration).toBe(1);
-    expect(st().totalGems).toBe(400 - cost);
+    expect(st().totalGems).toBe(G - cost);
     expect(stored(data).upgrades.magnetDuration).toBe(1);
 
     expect(st().buyCosmetic('pickaxe')).toEqual({ ok: true });
@@ -182,8 +183,8 @@ describe('store/session run lifecycle (mocked localStorage)', () => {
     expect(st().selectSkin('golden')).toEqual({ ok: false, reason: 'locked' });
     expect(st().selectSkin('pickaxe')).toEqual({ ok: true });
     expect(st().selectTrail('nope')).toEqual({ ok: false, reason: 'unknown' });
-    expect(stored(data)).toMatchObject({ selectedSkin: 'pickaxe', unlockedSkins: ['shovel', 'pickaxe'], totalGems: 400 - cost - 300 });
-    expect(st().meta).toMatchObject({ selectedSkin: 'pickaxe', gems: 400 - cost - 300 });
+    expect(stored(data)).toMatchObject({ selectedSkin: 'pickaxe', unlockedSkins: ['shovel', 'pickaxe'], totalGems: G - cost - 300 });
+    expect(st().meta).toMatchObject({ selectedSkin: 'pickaxe', gems: G - cost - 300 });
 
     st().setTutorialDone();
     expect(stored(data).tutorialDone).toBe(true);
