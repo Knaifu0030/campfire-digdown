@@ -52,8 +52,8 @@ export function moveFocus(root: HTMLElement, dir: Dir): boolean {
   const a = cur.getBoundingClientRect();
   const ax = a.left + a.width / 2;
   const ay = a.top + a.height / 2;
-  let best: HTMLElement | null = null;
-  let bestScore = Infinity;
+  // Nearest row/column first (so wide, differently aligned controls are never skipped), then the closest in line.
+  const cands: { el: HTMLElement; primary: number; lateral: number }[] = [];
   for (const el of items) {
     if (el === cur) continue;
     const r = el.getBoundingClientRect();
@@ -62,9 +62,14 @@ export function moveFocus(root: HTMLElement, dir: Dir): boolean {
     const primary = dir === 'up' ? -dy : dir === 'down' ? dy : dir === 'left' ? -dx : dx;
     const lateral = dir === 'up' || dir === 'down' ? Math.abs(dx) : Math.abs(dy);
     if (primary <= 4) continue;
-    // Strongly prefer things that are roughly in line.
-    const score = primary + lateral * 2.5;
-    if (score < bestScore) { bestScore = score; best = el; }
+    cands.push({ el, primary, lateral });
+  }
+  let best: HTMLElement | null = null;
+  if (cands.length) {
+    const near = Math.min(...cands.map((c) => c.primary));
+    const band = cands.filter((c) => c.primary <= near + 24);
+    band.sort((x, y) => x.lateral - y.lateral);
+    best = band[0].el;
   }
   if (best) { focusEl(best); uiSfx.move(); return true; }
   return false;

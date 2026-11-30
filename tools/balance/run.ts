@@ -1,9 +1,15 @@
 /**
  * Balance harness. Usage:
- *   npm run balance                       # all profiles, 300 seeds each
+ *   npm run balance                       # novice/average/expert/perfect + upgraded average, 300 seeds each (~3 min)
+ *   npm run balance -- --structural       # + mistake-free / survival-first variants (slow, ~10 min)
  *   npm run balance -- --n 100            # fewer seeds
  *   npm run balance -- --only novice,perfect
  *   npm run balance -- --dump perfect:1033   # print the live rows around that run's death
+ *   npm run balance -- --sweep mistakeRate --profile average   (also greed, reactionDelay, timingJitter, minActionInterval)
+ *   npm run balance -- --ablate           # each upgrade alone at max level
+ *   npm run balance -- --gem-scale 0.5    # economy sensitivity (gems scaled)
+ *   npx tsx tools/balance/trace.ts average 1000 150   # planner trace
+ *   npx tsx tools/balance/dashSpacing.ts   # generator audit of forced-dash wall spacing
  *   npm run balance -- --maxTime 900 --overhead 12 --daily-every 8
  * Raw results go to tools/balance/out/*.json (git-ignored).
  */
@@ -34,12 +40,13 @@ const arg = (name: string, def: string): string => {
 };
 const N = Number(arg('n', '300'));
 const SEED0 = Number(arg('seed0', '1000'));
-const MAX_TIME = Number(arg('maxTime', '420'));
+const MAX_TIME = Number(arg('maxTime', '300'));
 const OVERHEAD = Number(arg('overhead', '12')); // seconds of menu/death-screen time per run
 const DAILY_EVERY = Number(arg('daily-every', '8'));
 const ONLY = arg('only', '').split(',').filter(Boolean);
 const DUMP = arg('dump', '');
-const NO_CLEAN = argv.includes('--no-clean');
+/** Also run the mistake-free ('-clean') and survival-first ('-careful') variants of novice/average/expert (slow: they live long). */
+const STRUCTURAL = argv.includes('--structural');
 /** Economy sensitivity: scale the gems of every bootstrapped run (e.g. 0.5 = the player collects half what the bot does). */
 const GEM_SCALE = Number(arg('gem-scale', '1'));
 
@@ -272,7 +279,7 @@ const defs: SetDef[] = [
   { key: 'average+mid', profile: PROFILES.average, levels: MID_LEVELS },
   { key: 'average+max', profile: PROFILES.average, levels: MAX_LEVELS },
 ];
-if (!NO_CLEAN) {
+if (STRUCTURAL) {
   for (const k of ['novice', 'average', 'expert']) defs.push({ key: `${k}-clean`, profile: cleanVariant(PROFILES[k]), levels: null });
   for (const k of ['novice', 'average', 'expert']) defs.push({ key: `${k}-careful`, profile: carefulVariant(PROFILES[k]), levels: null });
 }

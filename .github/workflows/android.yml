@@ -3,9 +3,8 @@ name: Android APK
 # Builds the Capacitor Android app (Capacitor 9: AGP 9.4.1, Gradle 9.8.2 via the wrapper, JDK 21,
 # compileSdk/targetSdk 37, minSdk 26). Capacitor's CLI requires Node >= 24, so this workflow uses Node 24.
 #
-# Android SDK: the ubuntu-latest image already ships an SDK, but android-actions/setup-android pins the
-# cmdline-tools, sets ANDROID_HOME and accepts the licences, so AGP can auto-download the exact platform /
-# build-tools it needs (compileSdk 37) instead of depending on whatever the image happens to contain.
+# Android SDK: uses the SDK preinstalled on ubuntu-latest (ANDROID_HOME). Licences are accepted up front so
+# AGP can auto-download the exact platform / build-tools it needs (compileSdk 37).
 
 on:
   workflow_dispatch:
@@ -53,7 +52,8 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -130,7 +130,8 @@ jobs:
           java-version: '21'
 
       - if: steps.gate.outputs.enabled == 'true'
-        uses: android-actions/setup-android@v3
+        name: Accept Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - if: steps.gate.outputs.enabled == 'true'
         uses: gradle/actions/setup-gradle@v4
