@@ -179,6 +179,7 @@ export default function GameHUD() {
       </div>
 
       <FlashOverlay />
+      <RunStatus />
       <ScorePopups />
 
       <div style={{
@@ -605,4 +606,41 @@ function FlashOverlay() {
     });
   }, []);
   return <div ref={ref} style={{ position: 'absolute', inset: 0, opacity: 0, pointerEvents: 'none' }} />;
+}
+
+/** Daily tag, revive indicator and the post-revive invulnerability flash. */
+function RunStatus() {
+  const runMode = useGameStore((s) => s.runMode);
+  const revivesLeft = useGameStore((s) => s.revivesLeft);
+  const invulnerable = useGameStore((s) => s.invulnerable);
+  const chip: React.CSSProperties = {
+    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 12px', borderRadius: 999,
+    background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', fontSize: 15, letterSpacing: 2, textTransform: 'uppercase',
+  };
+  return (
+    <>
+      <style>{`@keyframes dd-hud-invuln{0%,100%{opacity:.25}50%{opacity:.85}}@media (prefers-reduced-motion: reduce){.dd-hud-invuln{animation:none!important;opacity:.6!important}}`}</style>
+      {invulnerable && (
+        <div className="dd-hud-invuln" style={{
+          position: 'absolute', inset: 0, pointerEvents: 'none',
+          boxShadow: 'inset 0 0 90px 12px rgba(255,235,160,0.55)', animation: 'dd-hud-invuln 0.5s ease-in-out infinite',
+        }} />
+      )}
+      <div style={{ position: 'absolute', top: 96, right: 24, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+        {runMode === 'daily' && (
+          <span style={{ ...chip, color: '#7fd8ff', border: '1px solid rgba(127,216,255,0.45)' }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h16v14H4V6Zm0 5h16M8 3v5m8-5v5" /></svg>
+            Daily
+          </span>
+        )}
+        {revivesLeft > 0 && (
+          <span style={{ ...chip, color: '#ff7a8a', border: '1px solid rgba(255,122,138,0.45)' }} aria-label={`${revivesLeft} revive left`}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20S4 14.5 4 9a4.200 4.200 0 0 1 8-1.800A4.200 4.200 0 0 1 20 9c0 5.500-8 11-8 11Z" /></svg>
+            Revive{revivesLeft > 1 ? ` x${revivesLeft}` : ''}
+          </span>
+        )}
+        {invulnerable && <span style={{ ...chip, color: '#ffe9a8', border: '1px solid rgba(255,233,168,0.5)' }}>Invulnerable</span>}
+      </div>
+    </>
+  );
 }

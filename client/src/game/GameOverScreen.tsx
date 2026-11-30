@@ -1,248 +1,191 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
-import { resetGameState } from './session';
-import { useGamepadButton } from './useGamepadButton';
+import { startRun } from './session';
+import { startMusic } from './audio';
+import { describeMission } from './meta';
+import { UI } from './art/palette';
+import Icon from './ui/icons';
+import { Button, GemAmount, Panel, UIStyles, DISPLAY, fmt } from './ui/kit';
+import { useFocusNav } from './ui/useFocusNav';
 
-const FONT = "'Pirata One', 'Inter', sans-serif";
+/** Count up from 0 to `target` (instant with reduced motion). */
+function useCountUp(target: number, run: boolean, ms = 900) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (!run) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setV(target); return; }
+    let raf = 0;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / ms);
+      setV(Math.round(target * (1 - (1 - p) ** 3)));
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, run, ms]);
+  return v;
+}
 
 export default function GameOverScreen() {
-  const [phase, setPhase] = useState<'flash' | 'fadeIn' | 'ready'>('flash');
-  const depth = useGameStore((s) => s.depth);
-  const gems = useGameStore((s) => s.gems);
-  const score = useGameStore((s) => s.score);
-  const bestCombo = useGameStore((s) => s.bestCombo);
-  const bestDepth = useGameStore((s) => s.bestDepth);
-  const bestScore = useGameStore((s) => s.bestScore);
-  const newBestDepth = useGameStore((s) => s.newBestDepth);
-  const newBestScore = useGameStore((s) => s.newBestScore);
-  const totalGems = useGameStore((s) => s.totalGems);
+  const [stage, setStage] = useState<'flash' | 'in' | 'ready'>('flash');
+  const root = useRef<HTMLDivElement>(null);
+  const summary = useGameStore((s) => s.lastRunSummary);
+  const fbScore = useGameStore((s) => s.score);
+  const fbDepth = useGameStore((s) => s.depth);
+  const fbGems = useGameStore((s) => s.gems);
+  const fbCombo = useGameStore((s) => s.bestCombo);
+  const fallback = { score: fbScore, depth: fbDepth, gems: fbGems, bestCombo: fbCombo };
+  const meta = useGameStore((s) => s.meta);
   const restart = useGameStore((s) => s.restart);
-  const restartedRef = useRef(false);
+  const setMenuTransition = useGameStore((s) => s.setMenuTransition);
+  const doneRef = useRef(false);
 
   useEffect(() => {
-    const t1 = setTimeout(() => setPhase('fadeIn'), 100);
-    const t2 = setTimeout(() => setPhase('ready'), 700);
-
-
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
+    const t1 = setTimeout(() => setStage('in'), 100);
+    const t2 = setTimeout(() => setStage('ready'), 800);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
   }, []);
+  const ready = stage === 'ready';
 
-  const handleRestart = useCallback(() => {
-    if (restartedRef.current) return;
-    restartedRef.current = true;
-    resetGameState();
+  const mode = summary?.mode ?? 'normal';
+  const daily = mode === 'daily';
+  const score = summary?.score ?? Math.floor(fallback.score);
+  const depth = summary?.depth ?? Math.floor(fallback.depth);
+  const bestCombo = summary?.bestCombo ?? fallback.bestCombo;
+  const shownScore = useCountUp(score, ready);
+
+  const playAgain = useCallback(() => {
+    if (doneRef.current || !ready) return;
+    doneRef.current = true;
+    startRun({ mode });
+    startMusic();
     restart();
-  }, [restart]);
+    setMenuTransition(1); // same dig-in cinematic as the menu's PLAY
+  }, [ready, mode, restart, setMenuTransition]);
 
-  useGamepadButton(0, handleRestart, phase === 'ready');
+  const toMenu = useCallback(() => {
+    if (doneRef.current || !ready) return;
+    doneRef.current = true;
+    restart();
+  }, [ready, restart]);
 
-  useEffect(() => {
-    let ready = false;
-    const readyTimer = setTimeout(() => {
-      ready = true;
-    }, 800);
+  useFocusNav({ root, enabled: ready, onBack: toMenu });
 
-    const onKey = (e: KeyboardEvent) => {
-      if (!ready || e.repeat) return;
-      if (e.code === 'Space' || e.code === 'Enter') {
-        e.preventDefault();
-        handleRestart();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      clearTimeout(readyTimer);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, []);
+  const badges: string[] = [];
+  if (summary?.newBestScore) badges.push(daily ? "New best score today" : 'New best score');
+  if (summary?.newBestDepth) badges.push(daily ? "New best depth today" : 'New best depth');
+  const missions = summary?.missionsCompleted ?? [];
+  const unlocks = summary?.newUnlocks ?? [];
+  let delay = 0;
+  const next = () => (delay += 140);
 
   return (
     <>
-      <div style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        background: 'rgba(180,30,10,0.3)',
-        opacity: phase === 'flash' ? 1 : 0,
-        transition: 'opacity 0.4s ease-out',
-        pointerEvents: 'none',
-        zIndex: 99,
-      }} />
-
-      <div
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background: 'rgba(0,0,0,0.8)',
-          backdropFilter: 'blur(8px)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontFamily: FONT,
-          opacity: phase !== 'flash' ? 1 : 0,
-          transition: 'opacity 0.8s ease',
-          zIndex: 100,
-        }}
-      >
-        <div style={{
-          textAlign: 'center',
-          transform: phase === 'ready' ? 'translateY(0) scale(1)' : 'translateY(20px) scale(0.95)',
-          opacity: phase === 'ready' ? 1 : 0,
-          transition: 'all 0.6s cubic-bezier(0.16, 1, 0.3, 1)',
-        }}>
-          <div
-            style={{
-              fontSize: 13,
-              color: 'rgba(255,100,100,0.7)',
-              letterSpacing: 4,
-              textTransform: 'uppercase',
-              marginBottom: 12,
-            }}
-          >
-            You dug too deep beneath the surface
-          </div>
-
-          <div
-            style={{
-              fontSize: 72,
-              fontWeight: 900,
-              color: '#fff',
-              lineHeight: 1,
-              textShadow: '0 0 40px rgba(255,50,50,0.3), 0 0 80px rgba(255,50,50,0.1)',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {score.toLocaleString()}
-          </div>
-          <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.35)', letterSpacing: 4, marginTop: 4 }}>
-            SCORE
-          </div>
-
-          {(newBestScore || newBestDepth) && (
-            <div
-              style={{
-                fontSize: 16,
-                color: '#ffd700',
-                fontWeight: 700,
-                marginTop: 10,
-                letterSpacing: 3,
-                textShadow: '0 0 20px rgba(255,200,0,0.3)',
-                animation: 'pulse 1.5s ease-in-out infinite',
-              }}
-            >
-              {newBestScore && newBestDepth ? 'NEW BEST SCORE + DEPTH!' : newBestScore ? 'NEW BEST SCORE!' : 'NEW BEST DEPTH!'}
+      <UIStyles />
+      <div style={{ position: 'absolute', inset: 0, background: 'rgba(180,30,10,0.3)', opacity: stage === 'flash' ? 1 : 0, transition: 'opacity 0.4s ease-out', pointerEvents: 'none', zIndex: 99 }} />
+      <div ref={root} className="dd-root" style={{ zIndex: 100, background: 'rgba(10,6,4,0.82)', backdropFilter: 'blur(8px)', opacity: stage !== 'flash' ? 1 : 0, transition: 'opacity 0.8s ease', display: 'flex', flexDirection: 'column', alignItems: 'center', pointerEvents: ready ? 'auto' : 'none' }}>
+        <div className="dd-scroll" style={{ flex: 1, minHeight: 0, width: '100%', display: 'flex', padding: '16px 16px 8px' }}>
+          <div style={{ margin: 'auto', width: '100%', maxWidth: 560, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
+            <div style={{ textAlign: 'center' }}>
+              {daily ? (
+                <div className="dd-label" style={{ color: UI.cool, display: 'inline-flex', gap: 8, alignItems: 'center' }}><Icon name="calendar" size={14} /> Daily challenge · {summary?.dailyDate}</div>
+              ) : (
+                <div className="dd-label" style={{ color: 'rgba(255,120,100,.85)' }}>You dug too deep</div>
+              )}
+              <div className="dd-display" style={{ fontSize: 'clamp(56px, 16vw, 88px)', lineHeight: 1, marginTop: 6, textShadow: '0 0 40px rgba(255,90,40,.35)', fontVariantNumeric: 'tabular-nums' }} data-testid="final-score">{fmt(shownScore)}</div>
+              <div className="dd-label">Score</div>
+              {badges.length > 0 && (
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap', marginTop: 10 }}>
+                  {badges.map((b) => (
+                    <span key={b} className="dd-chip dd-chip--gem dd-glow" style={{ fontSize: 15, minHeight: 32 }}><Icon name="star" size={16} />{b}</span>
+                  ))}
+                </div>
+              )}
             </div>
-          )}
 
-          <div
-            style={{
-              display: 'flex',
-              gap: 28,
-              justifyContent: 'center',
-              flexWrap: 'wrap',
-              marginTop: 24,
-              marginBottom: 36,
-            }}
-          >
-            <StatBox label="DEPTH" value={`${Math.floor(depth)}m`} badge={newBestDepth} />
-            <StatBox label="GEMS" value={`${gems}`} color="#ffd700" />
-            <StatBox label="BEST COMBO" value={`${bestCombo}`} color="#ff9a3c" />
-            <StatBox label="BEST SCORE" value={bestScore.toLocaleString()} badge={newBestScore} />
-            <StatBox label="BEST DEPTH" value={`${bestDepth}m`} />
-          </div>
+            <Panel style={{ width: '100%', padding: 16 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, textAlign: 'center' }}>
+                <Stat label="Depth" value={`${fmt(depth)}m`} />
+                <Stat label="Best combo" value={`x${fmt(bestCombo)}`} color={UI.ember} />
+                <Stat label="Gems" value={fmt(summary?.gemsEarned ?? fallback.gems)} color={UI.gold} />
+              </div>
+              {summary && (
+                <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${UI.panelBorder}`, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14 }}>
+                  <Line label="Gems collected" value={<GemAmount value={summary.gemsCollected} size={15} />} />
+                  {summary.gemBonus > 0 && <Line label="Gem Polish bonus" value={<GemAmount value={summary.gemBonus} size={15} prefix="+" />} />}
+                  {summary.missionRewardGems > 0 && <Line label="Mission rewards" value={<GemAmount value={summary.missionRewardGems} size={15} prefix="+" />} />}
+                  <Line label="Gem bank" value={<GemAmount value={summary.totalGems} size={15} />} strong />
+                </div>
+              )}
+            </Panel>
 
-          <div style={{ marginTop: -18, marginBottom: 28, fontSize: 12, color: 'rgba(255,215,0,0.5)', letterSpacing: 2 }}>
-            GEM BANK {totalGems}
-          </div>
+            {daily ? (
+              <Panel style={{ width: '100%', padding: 14 }}>
+                <div className="dd-label" style={{ marginBottom: 8 }}>Today's daily</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, textAlign: 'center' }}>
+                  <Stat label="Best score" value={fmt(summary?.daily?.bestScore ?? meta.daily.bestScore)} small />
+                  <Stat label="Best depth" value={`${fmt(summary?.daily?.bestDepth ?? meta.daily.bestDepth)}m`} small />
+                  <Stat label="Attempts" value={fmt(summary?.daily?.attempts ?? meta.daily.attempts)} small />
+                </div>
+              </Panel>
+            ) : (
+              <div className="dd-dim" style={{ fontSize: 13 }}>Best: {fmt(meta.bestScore)} points · {fmt(meta.bestDepth)}m</div>
+            )}
 
-          <button
-            onClick={handleRestart}
-            style={{
-              background: 'rgba(255,255,255,0.08)',
-              border: '1px solid rgba(255,255,255,0.2)',
-              borderRadius: 14,
-              padding: '16px 56px',
-              color: '#fff',
-              fontSize: 18,
-              fontWeight: 600,
-              cursor: 'pointer',
-              letterSpacing: 4,
-              textTransform: 'uppercase',
-              transition: 'all 0.25s',
-              fontFamily: FONT,
-              pointerEvents: 'auto',
-              backdropFilter: 'blur(4px)',
-            }}
-            onMouseEnter={(e) => {
-              (e.target as HTMLElement).style.background = 'rgba(255,255,255,0.18)';
-              (e.target as HTMLElement).style.transform = 'scale(1.06)';
-              (e.target as HTMLElement).style.borderColor = 'rgba(255,255,255,0.4)';
-            }}
-            onMouseLeave={(e) => {
-              (e.target as HTMLElement).style.background = 'rgba(255,255,255,0.08)';
-              (e.target as HTMLElement).style.transform = 'scale(1)';
-              (e.target as HTMLElement).style.borderColor = 'rgba(255,255,255,0.2)';
-            }}
-          >
-            Dig Again
-          </button>
+            {missions.length > 0 && (
+              <Panel style={{ width: '100%', padding: 14, borderColor: 'rgba(109,255,138,.5)' }}>
+                <div className="dd-label" style={{ color: UI.good, marginBottom: 8 }}>Missions completed</div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {missions.map((m) => (
+                    <div key={m.id} className="dd-in" style={{ display: 'flex', alignItems: 'center', gap: 10, animationDelay: `${600 + next()}ms` }}>
+                      <Icon name="check" size={18} style={{ color: UI.good }} />
+                      <span style={{ flex: 1, fontSize: 14, fontWeight: 600 }}>{describeMission(m)}</span>
+                      <GemAmount value={m.reward} size={15} prefix="+" />
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+            )}
 
-          <div
-            style={{
-              marginTop: 14,
-              fontSize: 12,
-              color: 'rgba(255,255,255,0.25)',
-              letterSpacing: 1,
-            }}
-          >
-            SPACE to restart
+            {unlocks.length > 0 && (
+              <Panel style={{ width: '100%', padding: 14, borderColor: 'rgba(255,210,62,.6)' }}>
+                <div className="dd-label" style={{ color: UI.gold, marginBottom: 8 }}>New unlock{unlocks.length > 1 ? 's' : ''}</div>
+                {unlocks.map((u) => (
+                  <div key={u.id} className="dd-in" style={{ display: 'flex', alignItems: 'center', gap: 10, animationDelay: `${600 + next()}ms`, fontSize: 15 }}>
+                    <Icon name="sparkle" size={18} style={{ color: UI.gold }} />
+                    <span className="dd-display" style={{ fontSize: 20 }}>{u.name}</span>
+                    <span className="dd-dim" style={{ fontSize: 12 }}>{u.kind === 'skin' ? 'skin' : 'trail'}</span>
+                  </div>
+                ))}
+              </Panel>
+            )}
+
+            <div style={{ display: 'flex', gap: 12, width: '100%', flexWrap: 'wrap', justifyContent: 'center', paddingTop: 4 }}>
+              <Button variant="primary" navId="again" isDefault onClick={playAgain} style={{ flex: '2 1 150px', whiteSpace: 'nowrap' }}><Icon name="refresh" size={22} /> Play again</Button>
+              <Button navId="menu" onClick={toMenu} style={{ flex: '1 1 120px', minHeight: 62 }}><Icon name="menu" size={20} /> Menu</Button>
+            </div>
           </div>
         </div>
+        <div className="dd-label" style={{ padding: '0 12px 10px', opacity: .6, fontFamily: DISPLAY }}>Enter play again · Esc menu</div>
       </div>
-
-      <style>{`
-        @keyframes pulse {
-          0%, 100% { opacity: 1; transform: scale(1); }
-          50% { opacity: 0.7; transform: scale(1.05); }
-        }
-      `}</style>
     </>
   );
 }
 
-function StatBox({ label, value, color, badge }: { label: string; value: string; color?: string; badge?: boolean }) {
+function Stat({ label, value, color, small }: { label: string; value: string; color?: string; small?: boolean }) {
   return (
-    <div style={{ textAlign: 'center' }}>
-      <div
-        style={{
-          fontSize: 11,
-          color: 'rgba(255,255,255,0.35)',
-          letterSpacing: 2,
-          marginBottom: 6,
-        }}
-      >
-        {label}
-        {badge && <span style={{ color: '#ffd700', marginLeft: 6 }}>NEW</span>}
-      </div>
-      <div
-        style={{
-          fontSize: 28,
-          fontWeight: 700,
-          color: color || '#fff',
-          textShadow: color ? `0 0 15px ${color}44` : 'none',
-        }}
-      >
-        {value}
-      </div>
+    <div>
+      <div className="dd-label" style={{ fontSize: 10.5, marginBottom: 4 }}>{label}</div>
+      <div className="dd-display" style={{ fontSize: small ? 24 : 32, color: color ?? UI.ink, fontVariantNumeric: 'tabular-nums', lineHeight: 1.1 }}>{value}</div>
+    </div>
+  );
+}
+
+function Line({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: strong ? 700 : 500 }}>
+      <span className="dd-dim">{label}</span>{value}
     </div>
   );
 }
