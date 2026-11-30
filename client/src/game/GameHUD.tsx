@@ -25,29 +25,29 @@ const HUD_CSS = `
 .hud-card{background:rgba(10,7,4,.58);border:1px solid rgba(255,214,150,.22);border-radius:12px;padding:5px 10px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .hud-score{font-size:clamp(24px,2.4vw + 14px,46px);font-weight:800;line-height:1;color:#fff3d0}
 .hud-depth{font-size:clamp(26px,2.4vw + 14px,48px);font-weight:800;line-height:1;color:#fff}
-.hud-biome{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:${UI.inkDim}}
+.hud-biome{font-size:0.75rem;letter-spacing:.16em;text-transform:uppercase;color:${UI.inkDim}}
 .hud-biome,.hud-lab{font-family:'Pirata One','Inter',sans-serif}
-.hud-lab{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:${UI.inkDim};line-height:1.1}
+.hud-lab{font-size:0.75rem;letter-spacing:.18em;text-transform:uppercase;color:${UI.inkDim};line-height:1.1}
 .hud-row{display:flex;align-items:center;gap:6px}
-.hud-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;min-height:28px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.3);font-size:13px;font-weight:700}
+.hud-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;min-height:28px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.3);font-size:0.8125rem;font-weight:700}
 .hud-chip .hud-t{display:none;font-family:'Pirata One','Inter',sans-serif;font-weight:400;letter-spacing:.1em;text-transform:uppercase}
 .hud-tray{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
 .hud-pu{display:flex;align-items:center;gap:6px;padding:2px 8px 2px 2px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.22)}
-.hud-pu .hud-t{display:none;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.1em;text-transform:uppercase;font-size:13px}
+.hud-pu .hud-t{display:none;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.1em;text-transform:uppercase;font-size:0.8125rem}
 .hud-pu--low{animation:hud-blink .5s steps(2) infinite}
 .hud-banner{max-width:136px;padding:6px 10px;border-radius:12px;background:rgba(10,7,4,.7);border:1.5px solid var(--c);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;flex-direction:column;gap:2px}
 .hud-banner--warn{background:rgba(70,10,6,.78);animation:hud-warn .6s ease-in-out infinite}
-.hud-banner-t{display:flex;align-items:center;gap:6px;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;font-size:15px;line-height:1.1;color:var(--c)}
+.hud-banner-t{display:flex;align-items:center;gap:6px;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;font-size:0.9375rem;line-height:1.1;color:var(--c)}
 .hud-bottom{position:absolute;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
 .hud-pop{position:relative;width:100%;height:84px}
-.hud-pop-i{position:absolute;left:0;bottom:0;white-space:nowrap;display:flex;align-items:center;gap:4px;font-size:18px;font-weight:800;animation:hud-float 900ms ease-out forwards;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.7)}
-@media (min-width:480px){.hud-col{max-width:190px}.hud-banner{max-width:190px}.hud-pop-i{font-size:22px}}
+.hud-pop-i{position:absolute;left:0;bottom:0;white-space:nowrap;display:flex;align-items:center;gap:4px;font-size:1.125rem;font-weight:800;animation:hud-float 900ms ease-out forwards;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.7)}
+@media (min-width:480px){.hud-col{max-width:190px}.hud-banner{max-width:190px}.hud-pop-i{font-size:1.375rem}}
 @media (min-width:760px){
  .hud-col{top:max(18px,env(safe-area-inset-top));gap:10px;max-width:260px}
  .hud-left{left:max(20px,env(safe-area-inset-left))}.hud-right{right:max(20px,env(safe-area-inset-right))}
- .hud-banner{max-width:260px}.hud-banner-t{font-size:19px}
+ .hud-banner{max-width:260px}.hud-banner-t{font-size:1.1875rem}
  .hud-chip .hud-t,.hud-pu .hud-t{display:inline}
- .hud-card{padding:7px 14px}.hud-chip{font-size:15px}
+ .hud-card{padding:7px 14px}.hud-chip{font-size:0.9375rem}
 }
 @keyframes hud-pop{0%{transform:scale(1.45)}100%{transform:scale(1)}}
 @keyframes hud-float{0%{opacity:0;transform:translateY(8px)}15%{opacity:1}100%{opacity:0;transform:translateY(-62px)}}
@@ -55,6 +55,13 @@ const HUD_CSS = `
 @keyframes hud-warn{0%,100%{filter:brightness(1)}50%{filter:brightness(1.5)}}
 @keyframes hud-edge{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes hud-heat{0%,100%{box-shadow:0 0 0 rgba(255,60,30,0)}50%{box-shadow:0 0 16px rgba(255,60,30,.8)}}
+html[data-cb="1"] .hud-chip .hud-t,html[data-cb="1"] .hud-pu .hud-t{display:inline}
+html[data-cb="1"] .hud-pu--shield{border:2px solid #4aa8ff}html[data-cb="1"] .hud-pu--magnet{border:2px dashed #c45cff}
+html[data-cb="1"] .hud-pu--drill{border:2px dotted #ff9a2e}html[data-cb="1"] .hud-pu--speed{border:3px double #5cff7a}
+html[data-cb="1"] .hud-bar-fill{background-image:repeating-linear-gradient(135deg,rgba(0,0,0,.35) 0 4px,transparent 4px 8px)!important}
+html[data-cb="1"] .hud-banner--warn{border-style:dashed}
+html[data-rf="1"] .hud *,html[data-rf="1"] .hud-edge{animation:none!important}
+html[data-rf="1"] .hud-edge{display:none}
 html[data-rm="1"] .hud *,html[data-rm="1"] .hud-edge{animation:none!important}
 @media (prefers-reduced-motion: reduce){.hud *,.hud-edge{animation:none!important}}
 `;
@@ -144,7 +151,7 @@ function Combo() {
         <span className="hud-lab" style={{ whiteSpace: 'nowrap' }}>Combo <Num style={{ fontSize: 12, color: UI.ink }}>{combo}</Num></span>
       </div>
       <div style={{ marginTop: 5, height: 6, borderRadius: 3, background: 'rgba(255,255,255,.14)', overflow: 'hidden' }}>
-        <div style={{ width: `${pct * 100}%`, height: '100%', borderRadius: 3, background: low ? 'linear-gradient(90deg,#ff4433,#ff7744)' : 'linear-gradient(90deg,#ff9a2e,#ffd36a)' }} />
+        <div className="hud-bar-fill" style={{ width: `${pct * 100}%`, height: '100%', borderRadius: 3, background: low ? 'linear-gradient(90deg,#ff4433,#ff7744)' : 'linear-gradient(90deg,#ff9a2e,#ffd36a)' }} />
       </div>
       {low && <div className="hud-lab" style={{ marginTop: 3, color: '#ff9a86' }}>Running out</div>}
     </div>
@@ -164,7 +171,7 @@ function Heat() {
         <Num style={{ fontSize: 12, marginLeft: 'auto' }}>{Math.round(Math.min(1, heat) * 100)}%</Num>
       </div>
       <div style={{ marginTop: 4, width: 96, maxWidth: '100%', height: 7, background: 'rgba(255,255,255,.14)', borderRadius: 4, overflow: 'hidden' }}>
-        <div style={{ width: `${Math.min(1, heat) * 100}%`, height: '100%', background: 'linear-gradient(90deg,#ffb028,#ff5a1f 60%,#e01818)' }} />
+        <div className="hud-bar-fill" style={{ width: `${Math.min(1, heat) * 100}%`, height: '100%', background: 'linear-gradient(90deg,#ffb028,#ff5a1f 60%,#e01818)' }} />
       </div>
     </div>
   );
@@ -190,7 +197,7 @@ function RunChips() {
 
 /* ------------------------------------------------------------------ */
 
-function RadialChip({ icon, color, label, timer }: { icon: IconName; color: string; label: string; timer: number }) {
+function RadialChip({ icon, color, label, timer, id }: { icon: IconName; color: string; label: string; timer: number; id: string }) {
   const max = useRef(0);
   if (timer > max.current) max.current = timer;
   const frac = max.current > 0 ? Math.min(1, timer / max.current) : 0;
@@ -200,7 +207,7 @@ function RadialChip({ icon, color, label, timer }: { icon: IconName; color: stri
   const low = timer <= 3 && max.current > 3;
   const secs = timer >= 100 ? '99+' : String(Math.ceil(timer));
   return (
-    <div className={`hud-pu ${low ? 'hud-pu--low' : ''}`} role="img" aria-label={`${label} ${Math.ceil(timer)} seconds left`}>
+    <div className={`hud-pu hud-pu--${id} ${low ? 'hud-pu--low' : ''}`} role="img" aria-label={`${label} ${Math.ceil(timer)} seconds left`}>
       <div style={{ position: 'relative', width: size, height: size, display: 'grid', placeItems: 'center', color }}>
         <svg width={size} height={size} style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }} aria-hidden="true">
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.16)" strokeWidth={4} />
@@ -227,10 +234,10 @@ function PowerupTray() {
   if (!shieldOn && !magnetOn && !drillOn && !speedOn) return null;
   return (
     <div className="hud-tray">
-      {shieldOn && <RadialChip icon="shield" color={OBJECT.shield} label="Shield" timer={shield} />}
-      {magnetOn && <RadialChip icon="magnet" color={OBJECT.magnet} label="Magnet" timer={magnet} />}
-      {drillOn && <RadialChip icon="drill" color={OBJECT.drill} label="Drill" timer={drill} />}
-      {speedOn && <RadialChip icon="bolt" color={OBJECT.speed} label="Speed" timer={speed} />}
+      {shieldOn && <RadialChip icon="shield" color={OBJECT.shield} label="Shield" id="shield" timer={shield} />}
+      {magnetOn && <RadialChip icon="magnet" color={OBJECT.magnet} label="Magnet" id="magnet" timer={magnet} />}
+      {drillOn && <RadialChip icon="drill" color={OBJECT.drill} label="Drill" id="drill" timer={drill} />}
+      {speedOn && <RadialChip icon="bolt" color={OBJECT.speed} label="Speed" id="speed" timer={speed} />}
     </div>
   );
 }
@@ -336,7 +343,7 @@ function FlashOverlay() {
     return addSimEventListener((e) => {
       const el = ref.current;
       if (!el || typeof el.animate !== 'function') return;
-      if (document.documentElement.dataset.rm === '1') return;
+      if (document.documentElement.dataset.rm === '1' || document.documentElement.dataset.rf === '1') return;
       if (e.type === 'lavaTouched') {
         el.style.background = 'radial-gradient(ellipse at center, rgba(255,90,20,0.15) 30%, rgba(255,60,10,0.6) 100%)';
         el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });

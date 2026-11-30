@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
 import { startRun } from './session';
 import { startMusic, toggleMuted, useAudioSettings } from './audio';
+import { enterImmersive } from './ui/native';
 import { dailyDateKey, describeMission, missionProgress, type RunMode } from './meta';
 import { UI } from './art/palette';
 import Logo from './art/logo';
@@ -18,10 +19,10 @@ type View = 'hub' | 'upgrades' | 'missions' | 'skins' | 'settings';
 const HUB_CSS = `
 .hub-col{width:min(92vw,340px);display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:20px;background:rgba(14,9,5,.5);border:1px solid rgba(255,214,150,.18);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 8px 40px rgba(0,0,0,.4)}
 .hub-icons{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.hub-icons .dd-btn{flex-direction:column;gap:2px;padding:6px 2px;min-height:56px;font-size:12px;letter-spacing:.08em}
+.hub-icons .dd-btn{flex-direction:column;gap:2px;padding:6px 2px;min-height:56px;font-size:0.75rem;letter-spacing:.08em}
 .hub-hint{display:none}
 @media (hover:hover) and (pointer:fine){.hub-hint{display:block}}
-@media (max-height:560px){.hub-col{gap:8px;padding:10px}.hub-col .dd-btn--primary{min-height:52px;font-size:24px}}
+@media (max-height:560px){.hub-col{gap:8px;padding:10px}.hub-col .dd-btn--primary{min-height:52px;font-size:1.5rem}}
 `;
 
 export default function MenuScreen() {
@@ -42,6 +43,7 @@ export default function MenuScreen() {
   const handleStart = useCallback((mode: RunMode) => {
     if (startedRef.current) return;
     startedRef.current = true;
+    enterImmersive();
     startRun({ mode });
     startMusic();
     setMenuTransition(1);
@@ -81,7 +83,8 @@ function Hub({ onStart, onGo, focusId, locked }: { onStart: (m: RunMode) => void
   const d = meta.daily.date === today ? meta.daily : { attempts: 0, bestScore: 0, bestDepth: 0 };
 
   return (
-    <div ref={root} className="dd-root" style={{ pointerEvents: locked ? 'none' : 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+    <main ref={root} className="dd-root" aria-label="Main menu" style={{ pointerEvents: locked ? 'none' : 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+      <h1 className="dd-sr">Dig Down</h1>
       <div style={{ position: 'absolute', top: 'max(10px, env(safe-area-inset-top))', left: 'max(12px, env(safe-area-inset-left))', zIndex: 3 }}>
         <span className="dd-chip dd-chip--gem" data-testid="gem-bank" aria-label={`Gem bank ${meta.gems}`}><Icon name="gem" size={20} /><Num>{fmt(meta.gems)}</Num></span>
       </div>
@@ -120,7 +123,7 @@ function Hub({ onStart, onGo, focusId, locked }: { onStart: (m: RunMode) => void
       <div className="dd-label hub-hint dd-ts" style={{ position: 'absolute', bottom: 6, left: 0, right: 0, textAlign: 'center', opacity: .8, fontSize: 10, pointerEvents: 'none' }}>
         Arrows / WASD move focus · Enter select · Esc back
       </div>
-    </div>
+    </main>
   );
 }
 

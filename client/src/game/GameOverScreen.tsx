@@ -2,12 +2,15 @@ import { useState, useEffect, useRef, useCallback, type CSSProperties, type Reac
 import { useGameStore } from './useGameStore';
 import { startRun } from './session';
 import { startMusic } from './audio';
+import { enterImmersive } from './ui/native';
 import { describeMission } from './meta';
 import { UI } from './art/palette';
 import Icon from './ui/icons';
 import { Button, GemAmount, Num, Panel, UIStyles, fmt, useFlash } from './ui/kit';
 import { useFocusNav } from './ui/useFocusNav';
 import { useSettings } from './ui/settingsStore';
+import { announce } from './ui/announce';
+import * as haptics from './ui/haptics';
 
 /** Count up from 0 to `target` (instant with reduced motion). */
 function useCountUp(target: number, run: boolean, instant: boolean, ms = 900) {
@@ -114,6 +117,14 @@ export default function GameOverScreen() {
   }, [ready, step]);
 
   const done = step >= 3;
+  useEffect(() => {
+    if (!done) return;
+    const bits = [`Game over. Score ${fmt(summary?.score ?? Math.floor(fbScore))}.`];
+    if (summary?.newBestScore) bits.push('New best.');
+    for (const m of summary?.missionsCompleted ?? []) bits.push(`Mission complete: ${describeMission(m)}.`);
+    announce(bits.join(' '));
+    if (summary?.newBestScore || (summary?.missionsCompleted.length ?? 0) > 0) haptics.success();
+  }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
   const interactive = ready && done;
 
   const mode = summary?.mode ?? 'normal';
@@ -128,6 +139,7 @@ export default function GameOverScreen() {
   const playAgain = useCallback(() => {
     if (doneRef.current || !interactive) return;
     doneRef.current = true;
+    enterImmersive();
     startRun({ mode });
     startMusic();
     restart();
@@ -163,10 +175,11 @@ export default function GameOverScreen() {
     <>
       <UIStyles />
       <div style={{ position: 'absolute', inset: 0, background: 'rgba(180,30,10,0.3)', opacity: stage === 'flash' ? 1 : 0, transition: 'opacity 0.4s ease-out', pointerEvents: 'none', zIndex: 99 }} />
-      <div ref={root} className="dd-root" style={{ zIndex: 100, background: 'rgba(10,6,4,0.84)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', opacity: stage !== 'flash' ? 1 : 0, transition: 'opacity 0.8s ease', display: 'flex', flexDirection: 'column', alignItems: 'center', pointerEvents: ready ? 'auto' : 'none' }}>
+      <div ref={root} className="dd-root" role="dialog" aria-modal="true" aria-label="Game over" style={{ zIndex: 100, background: 'rgba(10,6,4,0.84)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', opacity: stage !== 'flash' ? 1 : 0, transition: 'opacity 0.8s ease', display: 'flex', flexDirection: 'column', alignItems: 'center', pointerEvents: ready ? 'auto' : 'none' }}>
         <div className="dd-scroll" style={{ flex: 1, minHeight: 0, width: '100%', display: 'flex', padding: 'max(16px, env(safe-area-inset-top)) 16px 8px' }}>
           <div style={{ margin: 'auto', width: '100%', maxWidth: 560, display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
             <div style={{ textAlign: 'center' }}>
+              <h2 className="dd-sr">Game over</h2>
               {daily ? (
                 <div className="dd-label" style={{ color: UI.cool, display: 'inline-flex', gap: 8, alignItems: 'center' }}><Icon name="calendar" size={14} /> Daily challenge · <Num style={{ fontWeight: 600 }}>{summary?.dailyDate}</Num></div>
               ) : (

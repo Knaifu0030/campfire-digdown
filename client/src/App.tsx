@@ -13,11 +13,14 @@ import MenuScreen from "./game/MenuScreen";
 import GameOverScreen from "./game/GameOverScreen";
 import PauseMenu from "./game/PauseMenu";
 import TouchControls from "./game/TouchControls";
+import Tutorial from "./game/ui/Tutorial";
+import { useNativeIntegration } from "./game/ui/native";
 
 function App() {
   const phase = useGameStore((s) => s.phase);
   const paused = useGameStore((s) => s.paused);
   const bindings = useControlsStore((s) => s.bindings);
+  useNativeIntegration();
 
   const keyMap = useMemo(() => {
     return bindings.map((b) => ({
@@ -86,8 +89,8 @@ function App() {
   return (
     <div
       style={{
-        width: "100vw",
-        height: "100vh",
+        width: "100%",
+        height: "100dvh",
         position: "relative",
         overflow: "hidden",
         background: "#0a0806",
@@ -122,6 +125,7 @@ function App() {
         {phase === "menu" && <MenuScreen />}
         {phase === "playing" && !paused && <GameHUD />}
         {phase === "playing" && !paused && <TouchControls />}
+        {phase === "playing" && <Tutorial />}
         {phase === "playing" && paused && <PauseMenu />}
         {phase === "gameover" && <GameOverScreen />}
       </KeyboardControls>

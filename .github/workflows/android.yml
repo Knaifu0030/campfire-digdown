@@ -1,0 +1,179 @@
+name: Android APK
+
+# Builds the Capacitor Android app (Capacitor 9: AGP 9.4.1, Gradle 9.8.2 via the wrapper, JDK 21,
+# compileSdk/targetSdk 37, minSdk 26). Capacitor's CLI requires Node >= 24, so this workflow uses Node 24.
+#
+# Android SDK: the ubuntu-latest image already ships an SDK, but android-actions/setup-android pins the
+# cmdline-tools, sets ANDROID_HOME and accepts the licences, so AGP can auto-download the exact platform /
+# build-tools it needs (compileSdk 37) instead of depending on whatever the image happens to contain.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, ccr-6dd484d8-631u0k]
+    paths:
+      - 'client/**'
+      - 'shared/**'
+      - 'android/**'
+      - 'capacitor.config.ts'
+      - 'vite.config.ts'
+      - 'package*.json'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Optional repository variable: URL of the deployed game server for online leaderboards in the app.
+  VITE_API_BASE: ${{ vars.VITE_API_BASE }}
+
+jobs:
+  debug-apk:
+    name: Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Sync web build into the Android project
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Name the APK
+        id: apk
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          NAME="dig-down-${VERSION}-${GITHUB_SHA::7}-debug.apk"
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk "out/${NAME}"
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "### ${NAME}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Download it from the **Artifacts** section of this run, unzip, and sideload it." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: out/${{ steps.apk.outputs.name }}
+          if-no-files-found: error
+          retention-days: 30
+
+  release-apk:
+    name: Signed release APK (optional)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Runs, but skips every step, unless all four signing secrets exist in the repository.
+    env:
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - name: Check signing secrets
+        id: gate
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not configured; skipping signed release build."
+            echo "Release APK skipped: set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - if: steps.gate.outputs.enabled == 'true'
+        run: npm ci
+
+      - if: steps.gate.outputs.enabled == 'true'
+        run: npm run build
+
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: android-actions/setup-android@v3
+
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - if: steps.gate.outputs.enabled == 'true'
+        run: npx cap sync android
+
+      - name: Decode keystore
+        if: steps.gate.outputs.enabled == 'true'
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        if: steps.gate.outputs.enabled == 'true'
+        working-directory: android
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Verify signature and name the APK
+        if: steps.gate.outputs.enabled == 'true'
+        id: apk
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
+          VERSION=$(node -p "require('./package.json').version")
+          NAME="dig-down-${VERSION}-${GITHUB_SHA::7}-release.apk"
+          SRC=android/app/build/outputs/apk/release/app-release.apk
+          "$APKSIGNER" verify --print-certs "$SRC"
+          mkdir -p out
+          cp "$SRC" "out/${NAME}"
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Remove keystore
+        if: always() && steps.gate.outputs.enabled == 'true'
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - if: steps.gate.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: out/${{ steps.apk.outputs.name }}
+          if-no-files-found: error
+          retention-days: 90

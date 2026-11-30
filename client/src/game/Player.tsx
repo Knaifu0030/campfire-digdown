@@ -22,7 +22,9 @@ export enum Controls {
 /** World-size multiplier applied to every tool model (all are ~1.56 tall). */
 export const TOOL_SCALE = 1.5;
 /** Tool centre sits a bit below the sim position so the blade leads and the handle stays on screen. */
-const TOOL_OFFSET_Y = -0.1;
+const TOOL_OFFSET_Y = 0.35;
+/** The tool is drawn in front of the block plane (blocks reach z ~ 0.45) so the blade is never swallowed by the block it is digging. */
+const TOOL_Z = 0.55;
 const TWO_PI = Math.PI * 2;
 
 export default function Player() {
@@ -247,13 +249,15 @@ export default function Player() {
   return (
     <>
       <group ref={groupRef}>
-        <group ref={toolRef} scale={TOOL_SCALE}>
+        <group ref={toolRef} scale={TOOL_SCALE} position-z={TOOL_Z}>
           <primitive object={rig.group} />
         </group>
-        <group position={[0, -0.05, 0]} scale={[0.82, 1, 0.82]}>
+        <group position={[0, -0.05, TOOL_Z]} scale={[0.82, 1, 0.82]}>
           <ShieldBubble ref={shieldRef} radius={0.98} />
         </group>
-        <DrillAura ref={auraRef} />
+        <group position={[0, 0, TOOL_Z - 0.1]}>
+          <DrillAura ref={auraRef} />
+        </group>
       </group>
       <TrailFx />
     </>

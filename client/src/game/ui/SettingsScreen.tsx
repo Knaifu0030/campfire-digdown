@@ -8,6 +8,7 @@ import { UI } from '../art/palette';
 import Icon, { type IconName } from './icons';
 import { Button, Num, Panel, Row, ScreenFrame, Segmented, Slider, Toggle } from './kit';
 import { useSettings } from './settingsStore';
+import { announce } from './announce';
 import { useFocusNav } from './useFocusNav';
 
 function Section({ title, icon, children }: { title: string; icon: IconName; children: ReactNode }) {
@@ -69,6 +70,7 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
   const doReset = () => {
     writeSave(defaultSave());
     useGameStore.getState().refreshMeta();
+    announce('Progress erased.');
     setConfirmReset(false);
     setDidReset(true);
   };
@@ -110,8 +112,35 @@ export default function SettingsScreen({ onBack, inGame }: { onBack: () => void;
               <Segmented label="Touch control scheme" value={st.controlScheme} onChange={(v) => st.set({ controlScheme: v })}
                 options={[{ value: 'buttons', label: 'Buttons', icon: 'touch' }, { value: 'swipe', label: 'Swipe', icon: 'swipe' }]} />
             </Row>
+            <Row label="Control size">
+              <Segmented label="Touch control size" value={st.controlSize} onChange={(v) => st.set({ controlSize: v })}
+                options={[{ value: 's', label: 'S' }, { value: 'm', label: 'M' }, { value: 'l', label: 'L' }]} />
+            </Row>
+            <Row label="Dash button position" hint="Buttons scheme only.">
+              <Segmented label="Dash button position" value={st.dashPosition} onChange={(v) => st.set({ dashPosition: v })}
+                options={[{ value: 'left', label: 'Left' }, { value: 'center', label: 'Centre' }, { value: 'right', label: 'Right' }]} />
+            </Row>
+            <Row label="Left-handed layout" hint="Mirrors the dash button to the other side.">
+              <Toggle label="Left-handed layout" value={st.leftHanded} onChange={(v) => st.set({ leftHanded: v })} />
+            </Row>
+            <Row label="Control opacity">
+              <Slider label="Touch control opacity" value={(st.touchOpacity - 0.3) / 0.7} onChange={(v) => st.set({ touchOpacity: 0.3 + v * 0.7 })}
+                format={() => `${Math.round(st.touchOpacity * 100)}%`} />
+            </Row>
             <Row label="Vibration" hint="A short tick on lane change, stronger on dash (where supported).">
               <Toggle label="Vibration feedback" value={st.haptics} onChange={(v) => st.set({ haptics: v })} />
+            </Row>
+          </Section>
+
+          <Section title="Accessibility" icon="sparkle">
+            <Row label="Colour-blind friendly HUD" hint="Always shows labels and adds patterns to powerups, heat and warnings.">
+              <Toggle label="Colour-blind friendly HUD" value={st.colorblind} onChange={(v) => st.set({ colorblind: v })} />
+            </Row>
+            <Row label="Reduce flashing" hint="Removes screen flashes and blinking alerts.">
+              <Toggle label="Reduce flashing effects" value={st.reduceFlashes} onChange={(v) => st.set({ reduceFlashes: v })} />
+            </Row>
+            <Row label="Slower game assist (80%)" hint="Saved as an assist option; applied once game-speed support is enabled.">
+              <Toggle label="Slower game assist" value={st.assistSlowMode} onChange={(v) => st.set({ assistSlowMode: v })} />
             </Row>
           </Section>
 

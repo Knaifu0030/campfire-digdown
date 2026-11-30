@@ -140,7 +140,7 @@ const EMBER = hex(OBJECT.lavaCore, 1.6);
 const EMBER_RED = hex('#ff5a1a', 1.8);
 const FIRE_CORE = hex('#ffd9a0', 2.4);
 const FIRE_MID = hex('#ff8a2a', 2.0);
-const SMOKE = [hex('#2b2522'), hex('#3d332d'), hex('#4a3d34')];
+const SMOKE = [hex('#6a5a4e'), hex('#7d6c5e'), hex('#58493f')];
 const COMBO_COL = [hex(UI.cool, 1.8), hex(UI.good, 1.8), hex(UI.gold, 1.9), hex(UI.ember, 2.0), hex(UI.danger, 2.0)];
 const GEM_COL = OBJECT.gem.map((h) => hex(h, 2.0));
 
@@ -209,9 +209,9 @@ export function emitDigDust(lane: number, row: number) {
   const y = getRowY(row);
   _c.copy(bl.soft).lerp(_c2.set(1, 0.92, 0.8), 0.22);
   const c: [number, number, number] = [_c.r, _c.g, _c.b];
-  for (let k = 0, n = cnt(2); k < n; k++) {
-    put(puffs, M_PUFF, x + (rnd() - 0.5) * 0.6, y + (rnd() - 0.5) * 0.4, 0.55 + rnd() * 0.2,
-      (rnd() - 0.5) * 1.6, rr(0.4, 1.4), rnd() * 0.5, rr(0.4, 0.65), rr(0.2, 0.3), c[0], c[1], c[2], 0.5, 2.0, 2);
+  for (let k = 0, n = cnt(3); k < n; k++) {
+    put(puffs, M_PUFF, x + (rnd() - 0.5) * 0.7, y + (rnd() - 0.5) * 0.5, 0.55 + rnd() * 0.2,
+      (rnd() - 0.5) * 1.8, rr(0.4, 1.5), rnd() * 0.5, rr(0.35, 0.6), rr(0.16, 0.24), c[0], c[1], c[2], 0.5, 2.0, 2);
   }
   _c.copy(bl.softAlt).multiplyScalar(1.25);
   const s: [number, number, number] = [_c.r, _c.g, _c.b];
@@ -250,17 +250,16 @@ export function emitTnt(lane: number, row: number) {
   const y = getRowY(row);
   emitFlash(x, y, 0.7, 3.4, 1.5, FIRE_MID, 0.38);
   emitFlash(x, y, 0.8, 1.9, 1.2, FIRE_CORE, 0.16);
-  emitRing(x, y, 0.6, 0.6, 7.5, FIRE_MID, 0.45);
-  emitRing(x, y, 0.6, 0.4, 4.5, FIRE_CORE, 0.3);
+  emitRing(x, y, 0.6, 0.6, 4.6, FIRE_MID, 0.42);
+  emitRing(x, y, 0.6, 0.4, 3.0, FIRE_CORE, 0.28);
   for (let k = 0, n = cnt(7); k < n; k++) {
     const a = rnd() * TAU;
     const sp = rr(1, 3.2);
     const c = SMOKE[k % 3];
     put(puffs, M_PUFF, x + Math.cos(a) * 0.3, y + Math.sin(a) * 0.3, 0.5 + rnd() * 0.4,
-      Math.cos(a) * sp, Math.sin(a) * sp + 1.2, rnd() * 0.6, rr(0.75, 1.15), rr(0.38, 0.6), c[0], c[1], c[2], 0.9, 2.2, 1.5);
+      Math.cos(a) * sp, Math.sin(a) * sp + 1.2, rnd() * 0.6, rr(0.7, 1.1), rr(0.28, 0.45), c[0], c[1], c[2], 0.9, 2.2, 1.5);
   }
   burst(shards, M_SPARK, cnt(16), x, y, 0.5, 0.5, [4, 10], 1.5, [0.45, 0.9], [0.05, 0.1], (k) => (k % 3 === 0 ? FIRE_CORE : k % 3 === 1 ? FIRE_MID : EMBER_RED), -9, 0.7, 0);
-  burst(shards, M_SHARD, cnt(6), x, y, 0.5, 0.5, [3, 7], 1, [0.5, 0.9], [0.07, 0.13], () => SMOKE[2], -13, 0.6, 16);
 }
 
 /** Ice-blue shards for smashed cracked rock. */

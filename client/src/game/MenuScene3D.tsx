@@ -11,6 +11,7 @@ import Campfire from './art/menu/Campfire';
 import { GroundAndShaft, Scatter, Lantern, Stump, GROUND_Y } from './art/menu/Ground';
 import { MeshBuilder } from './art/tools/meshBuilder';
 import { mulberry32 } from './art/menu/rng';
+import { computeFraming, type Framing } from './art/framing';
 
 /**
  * Menu = a night-time surface diorama seen as a side cut-away: campfire and the
@@ -38,6 +39,9 @@ const smooth = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** Hero tool y at the end of the dive (see the transition in MenuSceneInner). */
+const HERO_END_Y = 3.4 - 21;
+const framingScratch = {} as Framing;
 
 export default function MenuScene3D() {
   const tt = turntableSkin();
@@ -191,11 +195,14 @@ function MenuSceneInner() {
 
     // --- camera: slow idle drift, then dive into the shaft ---------------
     const drift = 1 - eased;
+    // The dive lands exactly on the in-game camera pose for this aspect (art/framing.ts): the tool ends at the
+    // player's on-screen spot, so the cut to the game scene is seamless.
+    const fr = computeFraming(aspect, framingScratch);
     const cx = lerp(camX0 + Math.sin(t * 0.13) * 0.7 * drift, 0, eased);
-    const cy = lerp(camY0 + Math.sin(t * 0.21) * 0.22 * drift, -7.4, eased);
-    const cz = lerp(dist + Math.sin(t * 0.1) * 0.5 * drift, 14, eased);
+    const cy = lerp(camY0 + Math.sin(t * 0.21) * 0.22 * drift, HERO_END_Y + fr.offY, eased);
+    const cz = lerp(dist + Math.sin(t * 0.1) * 0.5 * drift, fr.dist, eased);
     state.camera.position.set(cx, cy, cz);
-    const lookY = lerp(lookY0, cy - 2.6, eased);
+    const lookY = lerp(lookY0, cy - fr.dist * Math.tan(fr.pitch), eased);
     state.camera.lookAt(lerp(lerp(camX0 * 0.5, camX0, q) + 0.8 * drift * Math.sin(t * 0.13), 0, eased), lookY, 0);
 
     if (p >= 1 && store.menuTransition > 0) {

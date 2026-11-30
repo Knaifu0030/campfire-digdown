@@ -55,41 +55,61 @@ function laneNow(dir: -1 | 1) {
   haptic('tick');
 }
 
+const DASH_SIZES = { s: 66, m: 86, l: 110 } as const;
+
+/** Dash button/ring placement from the settings (position, mirrored when left-handed). */
+function useDashLayout() {
+  const size = useSettings((s) => s.controlSize);
+  const pos = useSettings((s) => s.dashPosition);
+  const left = useSettings((s) => s.leftHanded);
+  const opacity = useSettings((s) => s.touchOpacity);
+  const side = pos === 'center' ? 'center' : left ? (pos === 'left' ? 'right' : 'left') : pos;
+  const px = DASH_SIZES[size];
+  const css: React.CSSProperties = { position: 'absolute', bottom: 'calc(max(18px, env(safe-area-inset-bottom)) + 4px)', opacity };
+  if (side === 'center') { css.left = '50%'; }
+  else css[side] = 'max(20px, env(safe-area-inset-' + side + '))';
+  return { px, side, css, opacity };
+}
+
 function ButtonsLayer() {
   const [pressed, setPressed] = useState<{ l: number; r: number; d: number }>({ l: 0, r: 0, d: 0 });
+  const [hint, setHint] = useState(true);
   const dashPct = useGameStore((s) => s.dashCooldownPct);
+  const lay = useDashLayout();
+  useEffect(() => { const t = setTimeout(() => setHint(false), 4500); return () => clearTimeout(t); }, []);
   const press = (k: 'l' | 'r' | 'd') => {
     setPressed((p) => ({ ...p, [k]: p[k] + 1 }));
-    setTimeout(() => setPressed((p) => ({ ...p, [k]: Math.max(0, p[k] - 1) })), 140);
+    setTimeout(() => setPressed((p) => ({ ...p, [k]: Math.max(0, p[k] - 1) })), 160);
   };
   const zone = (dir: -1 | 1): React.CSSProperties => ({
     position: 'absolute', top: `calc(${TOP_RESERVED}px + env(safe-area-inset-top))`, bottom: 0, width: '50%',
     [dir === -1 ? 'left' : 'right']: 0, pointerEvents: 'auto', touchAction: 'none', WebkitTapHighlightColor: 'transparent', userSelect: 'none',
   });
-  const arrow = (dir: -1 | 1, on: boolean): React.CSSProperties => ({
-    position: 'absolute', bottom: 'calc(max(18px, env(safe-area-inset-bottom)) + 8px)', [dir === -1 ? 'left' : 'right']: `max(16px, env(safe-area-inset-${dir === -1 ? 'left' : 'right'}))`,
-    width: 72, height: 72, borderRadius: '50%', display: 'grid', placeItems: 'center',
-    background: on ? 'rgba(255,214,150,.34)' : 'rgba(10,7,4,.5)', border: `2px solid ${on ? UI.ink : 'rgba(255,214,150,.4)'}`,
-    color: UI.ink, transform: on ? 'scale(.92)' : 'none', transition: 'transform .08s, background .08s', pointerEvents: 'none',
+  // Faint edge strip: visible for the first seconds of a run as a hint, and as a quick flash when tapped.
+  const edge = (dir: -1 | 1, on: boolean): React.CSSProperties => ({
+    position: 'absolute', top: '25%', bottom: '8%', width: 56, [dir === -1 ? 'left' : 'right']: 0, pointerEvents: 'none',
+    background: `linear-gradient(${dir === -1 ? 90 : 270}deg, rgba(255,214,150,${on ? 0.4 : hint ? 0.2 : 0}), transparent)`,
+    display: 'flex', alignItems: 'center', justifyContent: dir === -1 ? 'flex-start' : 'flex-end', padding: '0 6px',
+    color: UI.ink, opacity: on || hint ? 1 : 0, transition: 'opacity .5s, background .1s',
   });
   return (
     <>
-      <div data-touch-control aria-label="Move left" style={zone(-1)} onPointerDown={() => { laneNow(-1); press('l'); }}>
-        <div style={arrow(-1, pressed.l > 0)}><Icon name="back" size={36} /></div>
+      <div data-touch-control aria-hidden="true" style={zone(-1)} onPointerDown={() => { laneNow(-1); press('l'); }}>
+        <div style={edge(-1, pressed.l > 0)}><Icon name="back" size={30} /></div>
       </div>
-      <div data-touch-control aria-label="Move right" style={zone(1)} onPointerDown={() => { laneNow(1); press('r'); }}>
-        <div style={arrow(1, pressed.r > 0)}><Icon name="back" size={36} style={{ transform: 'scaleX(-1)' }} /></div>
+      <div data-touch-control aria-hidden="true" style={zone(1)} onPointerDown={() => { laneNow(1); press('r'); }}>
+        <div style={edge(1, pressed.r > 0)}><Icon name="back" size={30} style={{ transform: 'scaleX(-1)' }} /></div>
       </div>
       <button
         type="button" data-touch-control aria-label="Dash"
-        onPointerDown={(e) => { e.stopPropagation(); dashNow(); press('d'); }}
+        onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); dashNow(); press('d'); }}
         style={{
-          position: 'absolute', left: '50%', bottom: 'calc(max(18px, env(safe-area-inset-bottom)) + 4px)', transform: `translateX(-50%) scale(${pressed.d > 0 ? 0.92 : 1})`,
-          width: 84, height: 84, padding: 0, border: 0, borderRadius: '50%', background: 'transparent', pointerEvents: 'auto', touchAction: 'none',
+          ...lay.css, transform: `${lay.side === 'center' ? 'translateX(-50%) ' : ''}scale(${pressed.d > 0 ? 0.92 : 1})`,
+          width: lay.px, height: lay.px, padding: 0, border: 0, borderRadius: '50%', background: 'transparent', pointerEvents: 'auto', touchAction: 'none',
           transition: 'transform .08s', WebkitTapHighlightColor: 'transparent', cursor: 'pointer',
         }}
       >
-        <DashRing ready={1 - dashPct} size={84} stroke={6}><Icon name="dash" size={38} style={{ opacity: dashPct > 0 ? 0.55 : 1, color: dashPct > 0 ? UI.inkDim : UI.cool }} /></DashRing>
+        <DashRing ready={1 - dashPct} size={lay.px} stroke={6}><Icon name="dash" size={Math.round(lay.px * 0.45)} style={{ opacity: dashPct > 0 ? 0.55 : 1, color: dashPct > 0 ? UI.inkDim : UI.cool }} /></DashRing>
       </button>
     </>
   );
@@ -101,6 +121,7 @@ function SwipeLayer() {
   const gestures = useRef(new Map<number, Gesture>());
   const dashPct = useGameStore((s) => s.dashCooldownPct);
   const [hint, setHint] = useState(true);
+  const lay = useDashLayout();
   useEffect(() => { const t = setTimeout(() => setHint(false), 5000); return () => clearTimeout(t); }, []);
 
   const down = useCallback((e: React.PointerEvent) => {
@@ -136,13 +157,13 @@ function SwipeLayer() {
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
         style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: `calc(${TOP_RESERVED}px + env(safe-area-inset-top))`, pointerEvents: 'auto', touchAction: 'none', userSelect: 'none' }}
       />
-      <div style={{ position: 'absolute', left: '50%', bottom: 'calc(max(18px, env(safe-area-inset-bottom)) + 4px)', transform: 'translateX(-50%)', pointerEvents: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+      <div style={{ ...lay.css, transform: lay.side === 'center' ? 'translateX(-50%)' : undefined, pointerEvents: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
         {hint && (
           <div style={{ textShadow: '0 1px 2px rgba(0,0,0,.95)', fontSize: 13, fontWeight: 600, color: UI.ink, background: 'rgba(10,7,4,.6)', padding: '4px 12px', borderRadius: 999, border: '1px solid rgba(255,214,150,.25)', whiteSpace: 'nowrap' }}>
             Swipe to steer · tap to dash
           </div>
         )}
-        <DashRing ready={1 - dashPct} size={60} stroke={5}><Icon name="dash" size={26} style={{ opacity: dashPct > 0 ? 0.55 : 1, color: dashPct > 0 ? UI.inkDim : UI.cool }} /></DashRing>
+        <DashRing ready={1 - dashPct} size={Math.round(lay.px * 0.7)} stroke={5}><Icon name="dash" size={Math.round(lay.px * 0.3)} style={{ opacity: dashPct > 0 ? 0.55 : 1, color: dashPct > 0 ? UI.inkDim : UI.cool }} /></DashRing>
       </div>
     </>
   );

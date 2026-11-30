@@ -22,7 +22,7 @@ const RING_R = 4.35;
  */
 export default function Moments() {
   const ctx = useMemo(() => {
-    const geo = new THREE.TorusGeometry(RING_R, 0.075, 5, 40);
+    const geo = new THREE.TorusGeometry(RING_R, 0.05, 4, 40);
     geo.rotateX(Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(1, 1, 1), toneMapped: false, fog: false, transparent: true, depthWrite: false,
@@ -64,7 +64,7 @@ export default function Moments() {
           triggerSweep(accent.r * 2, accent.g * 2, accent.b * 2, 1.5);
           emitBiomeMotes([accent.r * 2.2, accent.g * 2.2, accent.b * 2.2]);
           addTrauma(0.15);
-          emitRing(sim.player.visualX, sim.player.y, 0.55, 0.8, 9, [accent.r * 2, accent.g * 2, accent.b * 2], 0.9);
+          emitRing(sim.player.visualX, sim.player.y, 0.55, 0.8, 7, [accent.r * 1.3, accent.g * 1.3, accent.b * 1.3], 0.8);
         }
       }
     }
@@ -103,10 +103,10 @@ export default function Moments() {
     ctx.c.r += (1 - ctx.c.r) * 0.35;
     ctx.c.g += (1 - ctx.c.g) * 0.35;
     ctx.c.b += (1 - ctx.c.b) * 0.35;
-    ctx.c.multiplyScalar(1.7 * k);
+    ctx.c.multiplyScalar(1.4 * k);
     ctx.mat.color.copy(ctx.c);
     m.position.set(0, getRowY(showRow), 0);
-    m.scale.set(grow, 1 + (grow - 1) * 3, grow);
+    m.scale.set(grow, 1, grow);
   }, 2);
 
   return <primitive object={ctx.mesh} />;

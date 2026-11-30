@@ -10,9 +10,18 @@
     "check": "tsc",
     "db:push": "drizzle-kit push",
     "test": "vitest run",
-    "balance": "tsx tools/balance/run.ts"
+    "balance": "tsx tools/balance/run.ts",
+    "icons": "node tools/icons/generate.cjs",
+    "build:web": "vite build",
+    "android:sync": "npm run build:web && cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "android:release": "npm run android:sync && cd android && ./gradlew assembleRelease"
   },
   "dependencies": {
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.0.0",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/splash-screen": "^9.0.2",
     "@fontsource/inter": "^5.2.5",
     "@fontsource/pirata-one": "^5.2.8",
     "@react-three/drei": "^9.122.0",
@@ -41,6 +50,8 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
     "@tailwindcss/typography": "^0.5.15",
     "@types/connect-pg-simple": "^7.0.3",
     "@types/express": "^5.0.0",

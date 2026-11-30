@@ -39,7 +39,9 @@ export { log };
   // this serves both the API and the client.
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || '5000', 10);
-  httpServer.listen({ port, host: '0.0.0.0', reusePort: true }, () => {
+  // No reusePort: a second server on the same port must fail loudly instead of silently
+  // load-balancing requests between two processes (with two different leaderboards).
+  httpServer.listen({ port, host: '0.0.0.0' }, () => {
     log(`serving on port ${port}`);
   });
 

@@ -5,6 +5,7 @@ import { UI } from '../art/palette';
 import Icon, { type IconName } from './icons';
 import { Button, GemAmount, Num, Panel, Pips, ScreenFrame, fmt } from './kit';
 import { useFocusNav } from './useFocusNav';
+import { announce } from './announce';
 
 const ICONS: Record<UpgradeId, IconName> = {
   magnetDuration: 'magnet', shieldDuration: 'shield', drillDuration: 'drill', dashCooldown: 'bolt',
@@ -31,6 +32,7 @@ export default function UpgradesScreen({ onBack }: { onBack: () => void }) {
       setFloat({ key: Date.now(), amount: cost });
       setBoughtId({ id, n: Date.now() });
     }
+    announce(r.ok ? `Bought ${UPGRADES[id].name} for ${cost} gems.` : `Cannot buy ${UPGRADES[id].name}: not enough gems.`, !r.ok);
     return r.ok;
   };
 

@@ -57,12 +57,12 @@ export default function Particles() {
       shard: new THREE.TetrahedronGeometry(1, 0),
       puff: new THREE.IcosahedronGeometry(1, 0),
       hex: new THREE.CylinderGeometry(1, 1, 0.12, 6),
-      ring: new THREE.RingGeometry(0.82, 1, 12),
+      ring: new THREE.RingGeometry(0.9, 1, 12),
       flash: new THREE.PlaneGeometry(2, 2),
     };
     const mats = {
       shard: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }),
-      puff: new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1, metalness: 0 }),
+      puff: new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1, metalness: 0, transparent: true, opacity: 0.62, depthWrite: false }),
       hex: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }),
       ring: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
       flash: new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
@@ -191,7 +191,7 @@ function writePool(p: Pool, mesh: THREE.InstancedMesh, t: Tmp, camera: THREE.Cam
           t.n.set(p.vx[i] / sp, p.vy[i] / sp, p.vz[i] / sp);
           t.q.setFromUnitVectors(UP, t.n);
         } else t.q.identity();
-        s *= lr < 0.3 ? lr / 0.3 : 1;
+        s *= (lr < 0.3 ? lr / 0.3 : 1) * 1.25;
         sx = 0.5; sz = 0.5; sy = 1 + Math.min(sp * 0.4, 5);
         break;
       }
@@ -219,7 +219,7 @@ function writePool(p: Pool, mesh: THREE.InstancedMesh, t: Tmp, camera: THREE.Cam
       default: // M_SHARD
         t.e.set(p.rx[i], p.ry[i], p.rz[i]);
         t.q.setFromEuler(t.e);
-        s *= lr < 0.3 ? lr / 0.3 : 1;
+        s *= (lr < 0.3 ? lr / 0.3 : 1) * 1.3;
         br = 0.8 + 0.2 * lr;
     }
     t.s.set(s * sx, Math.max(0.0001, s * sy), Math.max(0.0001, s * sz));

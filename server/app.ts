@@ -70,7 +70,8 @@ export function createApp(opts: AppOptions): Express {
     app.use((req, res, next) => {
       if (!req.path.startsWith('/api')) return next();
       const start = Date.now();
-      res.on('finish', () => log(`${req.method} ${req.path} ${res.statusCode} in ${Date.now() - start}ms`));
+      const path = req.path; // capture now: mounted middleware rewrites req.path
+      res.on('finish', () => log(`${req.method} ${path} ${res.statusCode} in ${Date.now() - start}ms`));
       next();
     });
   }

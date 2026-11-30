@@ -86,8 +86,9 @@ export function registerApiRoutes(app: Express, deps: RouteDeps): void {
     const parsed = submissionSchema.safeParse(req.body);
     if (!parsed.success) {
       const field = parsed.error.issues[0]?.path[0];
-      if (field === 'playerId') return sendError(res, 400, 'invalid_player_id', zodMessage(parsed.error));
-      if (field === 'name') return sendError(res, 400, 'invalid_name', 'name must be 1-16 letters, digits, spaces, _ or -');
+      const present = (k: string) => typeof req.body === 'object' && req.body !== null && (req.body as Record<string, unknown>)[k] !== undefined;
+      if (field === 'playerId' && present('playerId')) return sendError(res, 400, 'invalid_player_id', zodMessage(parsed.error));
+      if (field === 'name' && present('name')) return sendError(res, 400, 'invalid_name', 'name must be 1-16 letters, digits, spaces, _ or -');
       if (field === 'replay' && parsed.error.issues[0]?.code === 'too_big') return sendError(res, 413, 'replay_too_large', 'replay too large');
       return sendError(res, 400, 'bad_request', zodMessage(parsed.error));
     }

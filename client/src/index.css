@@ -12,8 +12,14 @@
     margin: 0;
     padding: 0;
     overflow: hidden;
-    width: 100vw;
+    width: 100%;
     height: 100vh;
+    height: 100dvh;
+    /* No pull-to-refresh / overscroll glow / double-tap zoom; lists opt back in via .dd-scroll. */
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
     /* Prevent accidental text selection during gameplay.
        To re-enable for a specific element, use: user-select: text; */
     user-select: none;
@@ -31,4 +37,16 @@ canvas {
   width: 100% !important;
   height: 100% !important;
   touch-action: none;
+}
+/* While a run is on screen: no selection, callout, long-press menu, pinch or scroll gestures. */
+html.dd-playing,
+html.dd-playing body,
+html.dd-playing #root {
+  touch-action: none;
+  overscroll-behavior: none;
+}
+html.dd-playing * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }

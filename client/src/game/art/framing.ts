@@ -13,7 +13,7 @@ export const BASE_FOV = 50;
 /** Horizontal world half-extent that must stay visible at the block plane (lanes reach 4.45, wall face 4.68). */
 export const HALF_W_NEEDED = 5.3;
 /** Minimum visible half-height at the block plane (landscape). */
-export const MIN_HALF_H = 7.7;
+export const MIN_HALF_H = 7.3;
 /** Camera height above the player as a fraction of the distance. */
 const OFF_Y_FRAC = 0.3;
 

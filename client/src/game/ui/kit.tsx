@@ -16,6 +16,7 @@ import '@fontsource/inter/latin-800.css';
 import { UI } from '../art/palette';
 import { uiSfx } from '../audio';
 import Icon, { type IconName } from './icons';
+import * as haptics from './haptics';
 import './settingsStore'; // applies persisted quality + <html data-rm> on first import
 
 export const DISPLAY = "'Pirata One', 'Inter', sans-serif";
@@ -40,31 +41,31 @@ const CSS = `
 .dd-num{font-family:${BODY};font-variant-numeric:lining-nums tabular-nums;font-feature-settings:'tnum' 1,'lnum' 1;font-weight:700;letter-spacing:0}
 .dd-panel{background:${UI.panel};border:1px solid ${UI.panelBorder};border-radius:16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 10px 40px rgba(0,0,0,.45)}
 .dd-panel--clear{background:rgba(24,16,10,.5)}
-.dd-label{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:${UI.inkDim};font-weight:600}
+.dd-label{font-size:0.6875rem;letter-spacing:.16em;text-transform:uppercase;color:${UI.inkDim};font-weight:600}
 .dd-dim{color:${UI.inkDim}}
 .dd-ts{text-shadow:0 1px 2px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.7)}
 .dd-scroll{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,214,150,.3) transparent}
 .dd-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 .dd-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:10px 22px;border-radius:12px;
- font-family:${DISPLAY};font-size:20px;letter-spacing:.1em;text-transform:uppercase;color:${UI.ink};cursor:pointer;text-align:center;
+ font-family:${DISPLAY};font-size:1.25rem;letter-spacing:.1em;text-transform:uppercase;color:${UI.ink};cursor:pointer;text-align:center;
  background:rgba(255,214,150,.10);border:1px solid rgba(255,214,150,.3);transition:transform .15s,background .15s,border-color .15s,box-shadow .15s;
  text-shadow:0 1px 6px rgba(0,0,0,.6);touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
-.dd-btn:hover{background:rgba(255,214,150,.2);border-color:rgba(255,214,150,.55);transform:translateY(-1px)}
-.dd-btn:active{transform:translateY(1px) scale(.985)}
-.dd-btn--primary{background:linear-gradient(180deg,#ffb04a,#e9751f);border-color:#ffd9a0;color:#2a1405;text-shadow:none;font-size:28px;min-height:62px;box-shadow:0 0 28px rgba(255,138,60,.35)}
-.dd-btn--primary:hover{background:linear-gradient(180deg,#ffc069,#f4832b);border-color:#fff0cf}
+@media (hover:hover){.dd-btn:hover{background:rgba(255,214,150,.2);border-color:rgba(255,214,150,.55);transform:translateY(-1px)}}
+.dd-btn:active{transform:translateY(1px) scale(.97);background:rgba(255,214,150,.3);border-color:rgba(255,214,150,.7)}
+.dd-btn--primary{background:linear-gradient(180deg,#ffb04a,#e9751f);border-color:#ffd9a0;color:#2a1405;text-shadow:none;font-size:1.75rem;min-height:62px;box-shadow:0 0 28px rgba(255,138,60,.35)}
+.dd-btn--primary:active,.dd-btn--primary:hover{background:linear-gradient(180deg,#ffc069,#f4832b);border-color:#fff0cf}
 .dd-btn--gold{background:rgba(255,210,62,.16);border-color:rgba(255,210,62,.6);color:${UI.gold}}
-.dd-btn--gold:hover{background:rgba(255,210,62,.28);border-color:${UI.gold}}
+.dd-btn--gold:active,.dd-btn--gold:hover{background:rgba(255,210,62,.28);border-color:${UI.gold}}
 .dd-btn--danger{background:rgba(255,74,42,.16);border-color:rgba(255,110,80,.6);color:#ffb3a3}
-.dd-btn--danger:hover{background:rgba(255,74,42,.3);border-color:#ff8a70}
+.dd-btn--danger:active,.dd-btn--danger:hover{background:rgba(255,74,42,.3);border-color:#ff8a70}
 .dd-btn--ghost{background:rgba(0,0,0,.38);border-color:rgba(255,214,150,.22)}
-.dd-btn--sm{min-height:44px;padding:8px 16px;font-size:17px}
+.dd-btn--sm{min-height:44px;padding:8px 16px;font-size:1.0625rem}
 .dd-btn--icon{min-width:48px;min-height:48px;padding:8px}
 .dd-btn--icon.dd-btn--sm{min-width:44px;min-height:44px}
 .dd-btn--block{width:100%}
 .dd-btn[aria-disabled="true"]{opacity:.55;cursor:not-allowed;background:rgba(0,0,0,.25);border-color:rgba(255,214,150,.15);color:${UI.inkDim};transform:none;box-shadow:none}
-.dd-btn[aria-disabled="true"]:hover{background:rgba(0,0,0,.25);transform:none}
+.dd-btn[aria-disabled="true"]:active,.dd-btn[aria-disabled="true"]:hover{background:rgba(0,0,0,.25);transform:none}
 .dd-btn--busy{opacity:.6}
 .dd-btn .dd-num{font-size:.8em;letter-spacing:.02em}
 .dd-btn--primary .dd-num{font-size:.8em}
@@ -73,7 +74,7 @@ const CSS = `
 .dd-btn:focus,.dd-focus:focus{outline:none}
 html[data-input="kbd"] .dd-btn:focus,html[data-input="kbd"] .dd-focus:focus,.dd-btn:focus-visible,.dd-focus:focus-visible{outline:3px solid ${UI.cool};outline-offset:3px;box-shadow:0 0 0 6px rgba(127,216,255,.22),0 0 24px rgba(127,216,255,.45);z-index:2;position:relative}
 
-.dd-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;min-height:40px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.26);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-family:${BODY};font-weight:700;font-size:19px;letter-spacing:0;font-variant-numeric:lining-nums tabular-nums}
+.dd-chip{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;min-height:40px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.26);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-family:${BODY};font-weight:700;font-size:1.1875rem;letter-spacing:0;font-variant-numeric:lining-nums tabular-nums}
 .dd-chip--gem{color:${UI.gold};border-color:rgba(255,210,62,.45)}
 
 .dd-pips{display:flex;gap:5px}
@@ -89,25 +90,27 @@ html[data-input="kbd"] .dd-btn:focus,html[data-input="kbd"] .dd-focus:focus,.dd-
 /* settings widgets */
 .dd-row{display:flex;align-items:center;gap:14px;min-height:56px;padding:6px 4px}
 .dd-row+.dd-row{border-top:1px solid rgba(255,214,150,.1)}
-.dd-row__label{flex:1 1 auto;min-width:0;font-size:15px;font-weight:600;line-height:1.25}
-.dd-row__hint{display:block;font-size:12.5px;font-weight:400;color:${UI.inkDim};margin-top:2px}
-.dd-slider{position:relative;flex:0 0 min(46%,260px);height:44px;display:flex;align-items:center;cursor:pointer;touch-action:none;border-radius:10px}
+.dd-row__label{flex:1 1 auto;min-width:0;font-size:0.9375rem;font-weight:600;line-height:1.25}
+.dd-row__hint{display:block;font-size:0.7812rem;font-weight:400;color:${UI.inkDim};margin-top:2px}
+.dd-slider{position:relative;flex:1 1 120px;max-width:260px;height:44px;display:flex;align-items:center;cursor:pointer;touch-action:none;border-radius:10px}
 .dd-slider__track{position:relative;width:100%;height:10px;border-radius:6px;background:rgba(0,0,0,.5);border:1px solid rgba(255,214,150,.3)}
 .dd-slider__fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;background:linear-gradient(90deg,#ff8a3c,#ffd23e)}
 .dd-slider__thumb{position:absolute;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff4dc;border:2px solid #e9751f;box-shadow:0 2px 8px rgba(0,0,0,.6)}
-.dd-slider__val{flex:0 0 48px;text-align:right;font-size:15px;color:${UI.ink}}
-.dd-switch{appearance:none;flex:none;position:relative;width:60px;height:36px;border-radius:999px;background:rgba(0,0,0,.5);border:1px solid rgba(255,214,150,.35);cursor:pointer;transition:background .15s;-webkit-tap-highlight-color:transparent}
-.dd-switch::after{content:'';position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:${UI.inkDim};transition:transform .15s,background .15s}
+.dd-slider__val{flex:0 0 48px;text-align:right;font-size:0.9375rem;color:${UI.ink}}
+.dd-switch{appearance:none;flex:none;position:relative;width:62px;height:44px;border-radius:999px;background:rgba(0,0,0,.5);border:1px solid rgba(255,214,150,.35);cursor:pointer;transition:background .15s;-webkit-tap-highlight-color:transparent}
+.dd-switch::after{content:'';position:absolute;top:8px;left:5px;width:26px;height:26px;border-radius:50%;background:${UI.inkDim};transition:transform .15s,background .15s}
 .dd-switch[aria-checked="true"]{background:rgba(233,117,31,.55);border-color:#ffd9a0}
-.dd-switch[aria-checked="true"]::after{transform:translateX(24px);background:#fff4dc}
+.dd-switch[aria-checked="true"]::after{transform:translateX(26px);background:#fff4dc}
 .dd-switch-wrap{position:relative;flex:none;display:flex;align-items:center;gap:8px}
 .dd-switch-wrap .dd-label{min-width:26px;text-align:right}
 .dd-seg{display:inline-flex;gap:4px;padding:4px;border-radius:14px;background:rgba(0,0,0,.4);border:1px solid rgba(255,214,150,.2);flex:none;flex-wrap:wrap;justify-content:flex-end}
-.dd-seg .dd-btn{min-height:40px;padding:6px 14px;font-size:16px;border-color:transparent;background:transparent;border-radius:10px}
+.dd-seg .dd-btn{min-height:44px;min-width:44px;padding:6px 14px;font-size:1rem;border-color:transparent;background:transparent;border-radius:10px}
 .dd-seg .dd-btn[aria-checked="true"]{background:rgba(233,117,31,.6);border-color:#ffd9a0;color:#fff4dc}
+@media (max-width:520px){.dd-row{flex-wrap:wrap;row-gap:4px}.dd-row__label{flex:1 1 100%}.dd-row>.dd-seg,.dd-row>.dd-switch-wrap,.dd-row>.dd-btn{margin-left:auto}.dd-slider{max-width:none}}
 .dd-key{min-width:96px}
 .dd-key--wait{background:rgba(127,216,255,.22)!important;border-color:${UI.cool}!important;color:#fff}
 
+@keyframes dd-slide{from{opacity:0;transform:translateX(22px)}to{opacity:1;transform:none}}
 @keyframes dd-in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @keyframes dd-pop{0%{transform:scale(1)}35%{transform:scale(1.35)}100%{transform:scale(1)}}
 @keyframes dd-bought{0%{box-shadow:0 0 0 0 rgba(255,210,62,.9)}100%{box-shadow:0 0 0 26px rgba(255,210,62,0)}}
@@ -118,6 +121,7 @@ html[data-input="kbd"] .dd-btn:focus,html[data-input="kbd"] .dd-focus:focus,.dd-
 @keyframes dd-hud-invuln{0%,100%{opacity:.25}50%{opacity:.8}}
 @keyframes dd-wait{0%,100%{opacity:1}50%{opacity:.55}}
 .dd-in{animation:dd-in .45s cubic-bezier(.16,1,.3,1) both}
+.dd-slide{animation:dd-slide .18s ease-out both}
 .dd-pop{animation:dd-pop .55s cubic-bezier(.2,.9,.3,1.4)}
 .dd-bought{animation:dd-bought .7s ease-out}
 .dd-flash{animation:dd-flash .8s ease-out}
@@ -130,6 +134,7 @@ html[data-input="kbd"] .dd-btn:focus,html[data-input="kbd"] .dd-focus:focus,.dd-
 @media (prefers-reduced-motion: reduce){
  .dd-root *,.dd-root *::before,.dd-root *::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
 }
+html[data-rf="1"] .dd-glow,html[data-rf="1"] .dd-key--wait{animation:none!important}
 html[data-rm="1"] .dd-root *,html[data-rm="1"] .dd-root *::before,html[data-rm="1"] .dd-root *::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
 `;
 
@@ -137,8 +142,8 @@ export function UIStyles() {
   return <style>{CSS}</style>;
 }
 
-export function Panel({ children, style, className = '', affordable, clear }: { children: ReactNode; style?: CSSProperties; className?: string; affordable?: boolean; clear?: boolean }) {
-  return <div className={`dd-panel ${clear ? 'dd-panel--clear' : ''} ${affordable ? 'dd-affordable' : ''} ${className}`} style={style}>{children}</div>;
+export function Panel({ children, style, className = '', affordable, clear, ...aria }: { children: ReactNode; style?: CSSProperties; className?: string; affordable?: boolean; clear?: boolean } & React.HTMLAttributes<HTMLDivElement>) {
+  return <div {...aria} className={`dd-panel ${clear ? 'dd-panel--clear' : ''} ${affordable ? 'dd-affordable' : ''} ${className}`} style={style}>{children}</div>;
 }
 
 export type ButtonSfx = 'select' | 'back' | 'buy' | 'none';
@@ -170,11 +175,11 @@ export function Button({ variant = 'default', small, block, disabled, navId, isD
       data-nav-id={navId}
       data-nav-default={isDefault ? '' : undefined}
       onClick={() => {
-        if (disabled) { if (sfx !== 'none') uiSfx.denied(); return; }
+        if (disabled) { if (sfx !== 'none') { uiSfx.denied(); haptics.error(); } return; }
         const r = onClick?.();
         if (sfx === 'none') return;
-        if (r === false) uiSfx.denied();
-        else if (sfx === 'buy') uiSfx.buy();
+        if (r === false) { uiSfx.denied(); haptics.error(); }
+        else if (sfx === 'buy') { uiSfx.buy(); haptics.success(); }
         else if (sfx === 'back') uiSfx.back();
         else uiSfx.select();
       }}
@@ -235,7 +240,7 @@ export function ScreenFrame({ title, icon, onBack, bank, float, children }: {
   title: string; icon: IconName; onBack: () => void; bank?: number; float?: { key: number; amount: number } | null; children: ReactNode;
 }) {
   return (
-    <div className="dd-in" style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 'max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left))', background: 'linear-gradient(180deg, rgba(10,8,6,.84), rgba(10,8,6,.66))' }}>
+    <div className="dd-slide" role="dialog" aria-modal="true" aria-label={title} style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 'max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))', background: 'linear-gradient(180deg, rgba(10,8,6,.84), rgba(10,8,6,.66))' }}>
       <div style={{ width: '100%', maxWidth: 1040, display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
         <Button small sfx="back" onClick={onBack} aria-label="Back" navId="back"><Icon name="back" size={20} /><span>Back</span></Button>
         <h2 className="dd-display" style={{ margin: 0, fontSize: 'clamp(26px, 5vw, 40px)', display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, lineHeight: 1 }}>
@@ -243,7 +248,7 @@ export function ScreenFrame({ title, icon, onBack, bank, float, children }: {
         </h2>
         {bank !== undefined && <GemBank value={bank} float={float} />}
       </div>
-      <div className="dd-scroll" style={{ width: '100%', maxWidth: 1040, flex: 1, minHeight: 0, padding: '4px 4px 16px' }}>{children}</div>
+      <main className="dd-scroll" style={{ width: '100%', maxWidth: 1040, flex: 1, minHeight: 0, padding: '4px 4px 16px' }}>{children}</main>
       <div className="dd-label" style={{ paddingTop: 6, textAlign: 'center', opacity: .8 }}>Esc / B back</div>
     </div>
   );

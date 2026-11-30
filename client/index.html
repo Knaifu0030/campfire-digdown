@@ -3,14 +3,40 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>Dig Down - Endless Descent</title>
   <meta name="description" content="Dig Down: an endless descent. Dive a shovel down a seven-lane shaft, smash soft earth, dodge hard rock and lava, and chase gems deeper than anyone." />
   <meta name="theme-color" content="#1a0f08" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dig Down" />
+  <meta name="format-detection" content="telephone=no" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <meta property="og:title" content="Dig Down" />
   <meta property="og:description" content="An endless descent: dive a shovel down a seven-lane shaft." />
+  <style>
+    /* Native feel: dark first paint (no white flash), no bounce / selection / callouts / tap flash. */
+    :root { color-scheme: dark; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #0a0806;
+      overscroll-behavior: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    html { height: 100%; }
+    body { height: 100%; height: 100dvh; overflow: hidden; }
+    #root { height: 100dvh; }
+  </style>
 </head>
 
 <body>

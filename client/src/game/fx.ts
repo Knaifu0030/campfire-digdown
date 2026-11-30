@@ -80,3 +80,8 @@ export function resetFx(): void {
   fxGeneration.n++;
   resetTimeScale();
 }
+
+// Dev-only debugging hook: inspect/poke the feel state from the console / Playwright.
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as { __fx: unknown }).__fx = { camFx, flash, sweep };
+}

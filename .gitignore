@@ -7,3 +7,9 @@ vite.config.ts.*
 .local/
 attached_assets/
 tools/balance/out/
+.data/
+
+# Android signing material must never be committed
+*.keystore
+*.jks
+android/local.properties

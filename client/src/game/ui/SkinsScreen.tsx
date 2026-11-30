@@ -6,6 +6,7 @@ import { UI } from '../art/palette';
 import Icon from './icons';
 import { Button, GemAmount, Num, Panel, ProgressBar, ScreenFrame, fmt } from './kit';
 import { useFocusNav } from './useFocusNav';
+import { announce } from './announce';
 
 export default function SkinsScreen({ onBack }: { onBack: () => void }) {
   const root = useRef<HTMLDivElement>(null);
@@ -30,9 +31,11 @@ export default function SkinsScreen({ onBack }: { onBack: () => void }) {
     if (!isOwned(save, c.id)) {
       const r = buyCosmetic(c.id);
       if (r.ok && c.unlock.kind === 'price') { setFloat({ key: Date.now(), amount: c.unlock.gems }); setFresh(c.id); }
+      announce(r.ok ? `Bought ${c.name}.` : `Cannot buy ${c.name}.`, !r.ok);
       return r.ok;
     }
     const r = c.kind === 'skin' ? selectSkin(c.id) : selectTrail(c.id);
+    if (r.ok) announce(`${c.name} equipped.`);
     return r.ok;
   };
 

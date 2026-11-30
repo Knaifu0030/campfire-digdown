@@ -31,8 +31,8 @@ export default function PauseMenu() {
     <div style={{ position: 'absolute', inset: 0, zIndex: 200 }}>
       <UIStyles />
       <div ref={root} className="dd-root" style={{ background: 'rgba(8,5,3,.8)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: view === 'main' ? 'flex' : 'none', alignItems: 'center', justifyContent: 'center', padding: 'max(16px, env(safe-area-inset-top)) 16px', pointerEvents: 'auto' }}>
-        <Panel className="dd-in" style={{ width: '100%', maxWidth: 380, padding: 22, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'stretch' }}>
-          <h2 className="dd-display" style={{ margin: 0, fontSize: 48, textAlign: 'center', lineHeight: 1 }}>Paused</h2>
+        <Panel className="dd-slide" role="dialog" aria-modal="true" aria-labelledby="pause-title" style={{ width: '100%', maxWidth: 380, padding: 22, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'stretch' }}>
+          <h2 id="pause-title" className="dd-display" style={{ margin: 0, fontSize: 48, textAlign: 'center', lineHeight: 1 }}>Paused</h2>
           <div style={{ display: 'flex', justifyContent: 'center', gap: 22, fontSize: 15 }} className="dd-dim">
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Icon name="star" size={16} style={{ color: UI.gold }} /><Num style={{ color: UI.ink }}>{fmt(score)}</Num></span>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Icon name="depth" size={16} style={{ color: UI.cool }} /><Num style={{ color: UI.ink }}>{fmt(depth)}m</Num></span>
