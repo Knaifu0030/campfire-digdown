@@ -12,6 +12,8 @@ import { sim } from '../../sim/simulation';
 import { useGameStore } from '../../useGameStore';
 import { MAX_SPEED } from '../../constants';
 import { viewDt } from '../../timeScale';
+import { sessionAsset } from '../sessionAsset';
+import { uploadRange, writeEulerTRS, writeQuatTRS } from '../instancing';
 
 type Shape = 'puff' | 'spark' | 'shard' | 'bubble' | 'glitter';
 
@@ -103,7 +105,8 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
     [],
   );
 
-  const { geo, mat, sGeo, sMat } = useMemo(() => {
+  // per-trail session asset (art/sessionAsset): reused by every run, never disposed
+  const { geo, mat, sGeo, sMat } = useMemo(() => sessionAsset(`trail:${cfg.shape}:${cfg.basic}`, () => {
     const g = makeGeo(cfg.shape);
     const m: THREE.Material = cfg.basic
       ? new THREE.MeshBasicMaterial({ toneMapped: false, transparent: cfg.shape === 'bubble', opacity: cfg.shape === 'bubble' ? 0.78 : 1, depthWrite: cfg.shape !== 'bubble' })
@@ -111,11 +114,7 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
     const sg = new THREE.BoxGeometry(0.03, 1, 0.03);
     const sm = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     return { geo: g, mat: m, sGeo: sg, sMat: sm };
-  }, [cfg]);
-
-  useEffect(() => () => {
-    geo.dispose(); mat.dispose(); sGeo.dispose(); sMat.dispose();
-  }, [geo, mat, sGeo, sMat]);
+  }), [cfg]);
 
   const spawn = (x: number, y: number, dash: boolean) => {
     if (pool.n >= MAX_P) return;
@@ -194,7 +193,11 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
       pool.px[i] += pool.vx[i] * dt; pool.py[i] += pool.vy[i] * dt; pool.pz[i] += pool.vz[i] * dt;
       pool.rot[i] += pool.rotV[i] * dt;
     }
-    const { m, p: pv, q, s, e, c } = tmp;
+    const pma = pm.instanceMatrix.array as Float32Array;
+    const pca = pm.instanceColor ? (pm.instanceColor.array as Float32Array) : null;
+    const glitter = cfg.shape === 'glitter';
+    const spark = cfg.shape === 'spark';
+    const prevP = pm.count;
     pm.count = pool.n;
     for (let i = 0; i < pool.n; i++) {
       const age = 1 - pool.life[i] / pool.max[i]; // 0 -> 1
@@ -208,18 +211,26 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
         case 'bubble': sc *= age < 0.85 ? 0.55 + age * 0.6 : 1.2 + (age - 0.85) * 5; if (age > 0.95) sc *= 0.1; bright = 0.85 + 0.25 * Math.sin(t * 9 + pool.seed[i]); break;
         case 'glitter': { const tw = Math.max(0, Math.sin(t * 22 + pool.seed[i] * 5)); sc *= (1 - age * age) * (0.45 + tw * 0.9); sz = 0.25; bright = 0.7 + tw * 0.8; break; }
       }
-      pv.set(pool.px[i], pool.py[i], pool.pz[i]);
-      e.set(cfg.shape === 'glitter' ? pool.rot[i] * 0.5 : 0, cfg.shape === 'glitter' ? pool.rot[i] : 0, pool.rot[i] * (cfg.shape === 'spark' ? 0.15 : 1));
-      q.setFromEuler(e);
-      s.set(sc * sx, Math.max(0.0001, sc * sy), Math.max(0.0001, sc * sz));
-      m.compose(pv, q, s);
-      pm.setMatrixAt(i, m);
+      const rot = pool.rot[i];
+      writeEulerTRS(
+        pma, i * 16, pool.px[i], pool.py[i], pool.pz[i],
+        glitter ? rot * 0.5 : 0, glitter ? rot : 0, rot * (spark ? 0.15 : 1),
+        sc * sx, Math.max(0.0001, sc * sy), Math.max(0.0001, sc * sz),
+      );
       const g = cfg.glow * bright;
-      c.setRGB(pool.cr[i] * g, pool.cg[i] * g, pool.cb[i] * g);
-      pm.setColorAt(i, c);
+      if (pca) {
+        pca[i * 3] = pool.cr[i] * g;
+        pca[i * 3 + 1] = pool.cg[i] * g;
+        pca[i * 3 + 2] = pool.cb[i] * g;
+      } else {
+        tmp.c.setRGB(pool.cr[i] * g, pool.cg[i] * g, pool.cb[i] * g);
+        pm.setColorAt(i, tmp.c);
+      }
     }
-    pm.instanceMatrix.needsUpdate = true;
-    if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
+    if (pool.n > 0 || prevP > 0) {
+      uploadRange(pm.instanceMatrix, pool.n);
+      if (pm.instanceColor) uploadRange(pm.instanceColor, pool.n);
+    }
 
     // Streaks
     for (let i = pool.sn - 1; i >= 0; i--) {
@@ -232,21 +243,22 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
         }
       }
     }
+    const prevS = sm.count;
     sm.count = pool.sn;
-    q.identity();
+    const sma = sm.instanceMatrix.array as Float32Array;
+    const scr = streakCol.r, scg = streakCol.g, scb = streakCol.b;
     for (let i = 0; i < pool.sn; i++) {
       const k = pool.slife[i] / pool.smax[i];
       const fade = Math.sin(Math.min(1, k) * Math.PI);
-      pv.set(pool.sx[i], pool.sy[i], pool.sz[i]);
-      s.set(1, pool.sl[i], 1);
-      m.compose(pv, q, s);
-      sm.setMatrixAt(i, m);
+      writeQuatTRS(sma, i * 16, pool.sx[i], pool.sy[i], pool.sz[i], 0, 0, 0, 1, 1, pool.sl[i], 1);
       const g = pool.sk[i] * fade;
-      c.setRGB(streakCol.r * g, streakCol.g * g, streakCol.b * g);
-      sm.setColorAt(i, c);
+      tmp.c.setRGB(scr * g, scg * g, scb * g);
+      sm.setColorAt(i, tmp.c);
     }
-    sm.instanceMatrix.needsUpdate = true;
-    if (sm.instanceColor) sm.instanceColor.needsUpdate = true;
+    if (pool.sn > 0 || prevS > 0) {
+      uploadRange(sm.instanceMatrix, pool.sn);
+      if (sm.instanceColor) uploadRange(sm.instanceColor, pool.sn);
+    }
   });
 
   return (

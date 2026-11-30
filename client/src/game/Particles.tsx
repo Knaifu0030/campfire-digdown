@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { sessionAsset } from './art/sessionAsset';
 import { useThree } from '@react-three/fiber';
 import { useFrame } from './perf';
 import * as THREE from 'three';
@@ -10,6 +11,7 @@ import { sim } from './sim/simulation';
 import { fxGeneration } from './fx';
 import { viewDt } from './timeScale';
 import { getHudGemPx } from './ui/gemTarget';
+import { uploadRange, writeEulerTRS, writeQuatTRS } from './art/instancing';
 import {
   M_FLASH, M_PUFF, M_RING_H, M_RING_V, M_SPARK,
   clearVfx, emitCombo, emitCracked, emitDash, emitDeath, emitDigDust, emitGem, emitLava,
@@ -33,8 +35,6 @@ function radialTexture(): THREE.CanvasTexture {
   return t;
 }
 
-const UP = new THREE.Vector3(0, 1, 0);
-
 /**
  * Renders every vfx pool as one InstancedMesh and turns sim events into
  * effects. Block chunks are drawn by art/Debris (not duplicated here); this
@@ -42,7 +42,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  */
 export default function Particles() {
   const camera = useThree((s) => s.camera);
-  const ctx = useMemo(() => {
+  const ctx = useMemo(() => sessionAsset('particles', () => {
     const mkMesh = (geo: THREE.BufferGeometry, mat: THREE.Material, pool: Pool, order: number) => {
       const m = new THREE.InstancedMesh(geo, mat, pool.cap);
       m.frustumCulled = false;
@@ -63,7 +63,10 @@ export default function Particles() {
       shard: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }),
       puff: new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1, metalness: 0, transparent: true, opacity: 0.62, depthWrite: false }),
       hex: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false }),
-      ring: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+      // forceSinglePass: three otherwise draws transparent double-sided materials twice (back, then front),
+      // flipping material.side + needsUpdate each time (a program lookup per pass, every frame). Additive
+      // blending is order-independent, so one pass gives the same image.
+      ring: new THREE.MeshBasicMaterial({ toneMapped: false, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true }),
       flash: new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     };
     const meshes = {
@@ -82,14 +85,9 @@ export default function Particles() {
         gen: -1,
       },
     };
-  }, []);
+  }), []);
 
-  useEffect(() => () => {
-    Object.values(ctx.geos).forEach((g) => g.dispose());
-    Object.values(ctx.mats).forEach((m) => m.dispose());
-    Object.values(ctx.meshes).forEach((m) => m.dispose());
-    ctx.tex.dispose();
-  }, [ctx]);
+  // ctx is a session asset (art/sessionAsset): reused by every run, never disposed
 
   // Sim events -> effects.
   useEffect(() => {
@@ -173,9 +171,22 @@ type Tmp = {
   d: THREE.Vector3; n: THREE.Vector3; qH: THREE.Quaternion;
 };
 
-function writePool(p: Pool, mesh: THREE.InstancedMesh, t: Tmp, camera: THREE.Camera) {
+const QH_X = Math.sin(-Math.PI / 4);
+const QH_W = Math.cos(-Math.PI / 4);
+
+/**
+ * Pool -> instance buffers. Writes matrices/colours straight into the attribute arrays (art/instancing)
+ * and uploads only the live range: no per-particle scratch-object writes or calls.
+ */
+function writePool(p: Pool, mesh: THREE.InstancedMesh, _t: Tmp, camera: THREE.Camera) {
   const n = p.n;
+  const prev = mesh.count;
   mesh.count = n;
+  if (n === 0 && prev === 0) return;
+  const ma = mesh.instanceMatrix.array as Float32Array;
+  const ca = mesh.instanceColor!.array as Float32Array;
+  const cq = camera.quaternion;
+  const cqx = cq.x, cqy = cq.y, cqz = cq.z, cqw = cq.w;
   for (let i = 0; i < n; i++) {
     const mode = p.mode[i];
     const lr = Math.max(0, p.life[i] / p.max[i]);
@@ -183,51 +194,59 @@ function writePool(p: Pool, mesh: THREE.InstancedMesh, t: Tmp, camera: THREE.Cam
     let s = p.size[i];
     let sx = 1, sy = 1, sz = 1;
     let br = 1;
-    t.p.set(p.x[i], p.y[i], p.z[i]);
+    const px = p.x[i], py = p.y[i], pz = p.z[i];
+    const o = i * 16;
     switch (mode) {
       case M_SPARK: {
-        const sp = Math.hypot(p.vx[i], p.vy[i], p.vz[i]);
-        if (sp > 0.01) {
-          t.n.set(p.vx[i] / sp, p.vy[i] / sp, p.vz[i] / sp);
-          t.q.setFromUnitVectors(UP, t.n);
-        } else t.q.identity();
+        // oriented along the velocity: quaternion rotating +Y onto v/|v| (three's setFromUnitVectors)
+        const vx = p.vx[i], vy = p.vy[i], vz = p.vz[i];
+        const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
         s *= (lr < 0.3 ? lr / 0.3 : 1) * 1.25;
         sx = 0.5; sz = 0.5; sy = 1 + Math.min(sp * 0.3, 3);
+        let qx = 0, qz = 0, qw = 1;
+        if (sp > 0.01) {
+          const nx = vx / sp, ny = vy / sp, nz = vz / sp;
+          const r = ny + 1;
+          if (r < Number.EPSILON) { qx = 0; qz = 1; qw = 0; }
+          else {
+            qx = nz; qz = -nx; qw = r;
+            const l = Math.sqrt(qx * qx + qz * qz + qw * qw);
+            qx /= l; qz /= l; qw /= l;
+          }
+        }
+        writeQuatTRS(ma, o, px, py, pz, qx, 0, qz, qw, s * sx, Math.max(0.0001, s * sy), Math.max(0.0001, s * sz));
         break;
       }
       case M_PUFF:
-        t.e.set(p.rx[i], p.ry[i], p.rz[i]);
-        t.q.setFromEuler(t.e);
         s *= (0.5 + age * 1.0) * (1 - age * age * age);
         br = 1 - age * 0.3;
+        writeEulerTRS(ma, o, px, py, pz, p.rx[i], p.ry[i], p.rz[i], s, Math.max(0.0001, s), Math.max(0.0001, s));
         break;
       case M_RING_H:
       case M_RING_V: {
-        if (mode === M_RING_H) t.q.copy(t.qH);
-        else t.q.copy(camera.quaternion);
         s *= 1 + (p.aux[i] - 1) * (1 - (1 - age) * (1 - age));
         br = Math.pow(lr, 1.4);
         sz = 0.01 / Math.max(s, 0.01);
+        if (mode === M_RING_H) writeQuatTRS(ma, o, px, py, pz, QH_X, 0, 0, QH_W, s, Math.max(0.0001, s), Math.max(0.0001, s * sz));
+        else writeQuatTRS(ma, o, px, py, pz, cqx, cqy, cqz, cqw, s, Math.max(0.0001, s), Math.max(0.0001, s * sz));
         break;
       }
       case M_FLASH:
-        t.q.copy(camera.quaternion);
         s *= 1 + (p.aux[i] - 1) * age;
         br = lr * lr;
         sz = 0.01 / Math.max(s, 0.01);
+        writeQuatTRS(ma, o, px, py, pz, cqx, cqy, cqz, cqw, s, Math.max(0.0001, s), Math.max(0.0001, s * sz));
         break;
       default: // M_SHARD
-        t.e.set(p.rx[i], p.ry[i], p.rz[i]);
-        t.q.setFromEuler(t.e);
         s *= (lr < 0.3 ? lr / 0.3 : 1) * 1.3;
         br = 0.8 + 0.2 * lr;
+        writeEulerTRS(ma, o, px, py, pz, p.rx[i], p.ry[i], p.rz[i], s, Math.max(0.0001, s), Math.max(0.0001, s));
     }
-    t.s.set(s * sx, Math.max(0.0001, s * sy), Math.max(0.0001, s * sz));
-    t.m.compose(t.p, t.q, t.s);
-    mesh.setMatrixAt(i, t.m);
-    t.c.setRGB(p.r[i] * br, p.g[i] * br, p.b[i] * br);
-    mesh.setColorAt(i, t.c);
+    const c = i * 3;
+    ca[c] = p.r[i] * br;
+    ca[c + 1] = p.g[i] * br;
+    ca[c + 2] = p.b[i] * br;
   }
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  uploadRange(mesh.instanceMatrix, n);
+  uploadRange(mesh.instanceColor!, n);
 }

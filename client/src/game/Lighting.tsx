@@ -6,7 +6,7 @@ import { sim } from './sim/simulation';
 import { useGameStore } from './useGameStore';
 import { ROW_SPACING } from './constants';
 import { createBiomeBlend, getBiomeBlend } from './art/biome';
-import { getQuality } from './art/quality';
+import { useTierParams } from './perfGovernor';
 
 /** three r155+ uses physical light units: scale palette intensities so albedo reads true. */
 const LIGHT_SCALE = Math.PI;
@@ -24,7 +24,7 @@ export default function Lighting() {
     if (import.meta.env.DEV) (window as unknown as { __gl: unknown }).__gl = gl;
   }, [gl]);
   const blend = useMemo(() => createBiomeBlend(), []);
-  const shadows = getQuality() === 'high';
+  const shadows = useTierParams().shadows;
 
   useFrame((state, delta) => {
     const store = useGameStore.getState();

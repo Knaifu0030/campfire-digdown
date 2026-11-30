@@ -76,7 +76,7 @@ function useDashLayout() {
 function ButtonsLayer() {
   const [pressed, setPressed] = useState<{ l: number; r: number; d: number }>({ l: 0, r: 0, d: 0 });
   const [hint, setHint] = useState(true);
-  const dashPct = useGameStore((s) => s.dashCooldownPct);
+  const recharging = useGameStore((s) => s.dashCooldownPct > 0); // live ring: DashRing binds the fill itself
   const lay = useDashLayout();
   useEffect(() => { const t = setTimeout(() => setHint(false), 4500); return () => clearTimeout(t); }, []);
   const press = (k: 'l' | 'r' | 'd') => {
@@ -111,7 +111,7 @@ function ButtonsLayer() {
           transition: 'transform .08s', WebkitTapHighlightColor: 'transparent', cursor: 'pointer',
         }}
       >
-        <DashRing ready={1 - dashPct} size={lay.px} stroke={6}><Icon name="dash" size={Math.round(lay.px * 0.45)} style={{ opacity: dashPct > 0 ? 0.55 : 1, color: dashPct > 0 ? UI.inkDim : UI.cool }} /></DashRing>
+        <DashRing live size={lay.px} stroke={6}><Icon name="dash" size={Math.round(lay.px * 0.45)} style={{ opacity: recharging ? 0.55 : 1, color: recharging ? UI.inkDim : UI.cool }} /></DashRing>
       </button>
     </>
   );
@@ -121,7 +121,7 @@ interface Gesture { x: number; y: number; lastX: number; t0: number; dashed: boo
 
 function SwipeLayer() {
   const gestures = useRef(new Map<number, Gesture>());
-  const dashPct = useGameStore((s) => s.dashCooldownPct);
+  const recharging = useGameStore((s) => s.dashCooldownPct > 0); // live ring: DashRing binds the fill itself
   const [hint, setHint] = useState(true);
   const lay = useDashLayout();
   useEffect(() => { const t = setTimeout(() => setHint(false), 5000); return () => clearTimeout(t); }, []);
@@ -165,7 +165,7 @@ function SwipeLayer() {
             Swipe to steer · tap to dash
           </div>
         )}
-        <DashRing ready={1 - dashPct} size={Math.round(lay.px * 0.7)} stroke={5}><Icon name="dash" size={Math.round(lay.px * 0.3)} style={{ opacity: dashPct > 0 ? 0.55 : 1, color: dashPct > 0 ? UI.inkDim : UI.cool }} /></DashRing>
+        <DashRing live size={Math.round(lay.px * 0.7)} stroke={5}><Icon name="dash" size={Math.round(lay.px * 0.3)} style={{ opacity: recharging ? 0.55 : 1, color: recharging ? UI.inkDim : UI.cool }} /></DashRing>
       </div>
     </>
   );

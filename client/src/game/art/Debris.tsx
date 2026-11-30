@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { sessionAsset } from './sessionAsset';
 import { useFrame } from '../perf';
 import * as THREE from 'three';
 import { useGameStore } from '../useGameStore';
@@ -9,9 +10,10 @@ import { createBiomeBlend, getBiomeBlend } from './biome';
 import { OBJECT } from './palette';
 import { finish, jitter, merge } from './geo';
 import { makeArtMaterial } from './materials';
-import { getQuality } from './quality';
+import { getTierParams } from './quality';
 import { viewDt } from '../timeScale';
 import { makeRng } from './rng';
+import { uploadRange, writeEulerTRS } from './instancing';
 
 const POOL = 200;
 
@@ -24,7 +26,7 @@ function chunkGeo(seed: number): THREE.BufferGeometry {
 
 /** Pooled low-poly rubble: tumbling, shrinking chunks in the broken block's colour. */
 export default function Debris() {
-  const ctx = useMemo(() => {
+  const ctx = useMemo(() => sessionAsset('debris', () => {
     const geo = merge([chunkGeo(1)]);
     const mat = makeArtMaterial({ roughness: 0.9 });
     const mesh = new THREE.InstancedMesh(geo, mat, POOL);
@@ -50,12 +52,12 @@ export default function Debris() {
         blend: createBiomeBlend(),
       },
     };
-  }, []);
+  }), []);
 
   useEffect(() => {
     const { d, rnd, tmp } = ctx;
     const spawn = (lane: number, row: number, c1: THREE.Color, c2: THREE.Color | null, n: number, power: number) => {
-      const count = getQuality() === 'low' ? Math.max(2, n >> 1) : n;
+      const count = getTierParams().fxScale < 1 ? Math.max(2, n >> 1) : n;
       const x0 = getLaneX(lane);
       const y0 = getRowY(row);
       for (let i = 0; i < count; i++) {
@@ -101,21 +103,21 @@ export default function Debris() {
     return addSimEventListener(onEvent);
   }, [ctx]);
 
-  useEffect(
-    () => () => {
-      ctx.geo.dispose();
-      ctx.mat.dispose();
-      ctx.mesh.dispose();
-    },
-    [ctx],
-  );
+  // session asset (reused by every run): clear the previous run's rubble instead of disposing
+  useEffect(() => {
+    ctx.d.life.fill(0);
+    ctx.mesh.count = 0;
+  }, [ctx]);
 
   useFrame((state, delta) => {
     const store = useGameStore.getState();
     if (store.phase !== 'playing' && store.phase !== 'gameover') return;
     const dt = viewDt(delta);
-    const { d, tmp, mesh } = ctx;
+    const { d, mesh } = ctx;
     ctx.mat.art.uTime.value = state.clock.elapsedTime;
+    const ma = mesh.instanceMatrix.array as Float32Array;
+    const ca = mesh.instanceColor!.array as Float32Array;
+    const prev = mesh.count;
     let n = 0;
     for (let k = 0; k < POOL; k++) {
       if (d.life[k] <= 0) continue;
@@ -128,19 +130,16 @@ export default function Debris() {
       d.rx[k] += d.wx[k] * dt; d.ry[k] += d.wy[k] * dt; d.rz[k] += d.wz[k] * dt;
       const lr = d.life[k] / d.maxLife[k];
       const s = d.size[k] * (lr < 0.35 ? lr / 0.35 : 1);
-      tmp.pos.set(d.x[k], d.y[k], d.z[k]);
-      tmp.euler.set(d.rx[k], d.ry[k], d.rz[k]);
-      tmp.quat.setFromEuler(tmp.euler);
-      tmp.scale.set(s, s, s);
-      tmp.mat.compose(tmp.pos, tmp.quat, tmp.scale);
-      mesh.setMatrixAt(n, tmp.mat);
-      tmp.color.setRGB(d.r[k], d.g[k], d.b[k]);
-      mesh.setColorAt(n, tmp.color);
+      writeEulerTRS(ma, n * 16, d.x[k], d.y[k], d.z[k], d.rx[k], d.ry[k], d.rz[k], s, s, s);
+      ca[n * 3] = d.r[k];
+      ca[n * 3 + 1] = d.g[k];
+      ca[n * 3 + 2] = d.b[k];
       n++;
     }
     mesh.count = n;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    if (n === 0 && prev === 0) return;
+    uploadRange(mesh.instanceMatrix, n);
+    uploadRange(mesh.instanceColor!, n);
   });
 
   return <primitive object={ctx.mesh} />;

@@ -115,10 +115,34 @@ function frameEnd() {
 /** Mount once inside the Canvas (dev only): marks frame start/end around every other callback. */
 export function PerfFrameBounds(): null {
   const renderer = useThree((s) => s.gl);
+  const clock = useThree((s) => s.clock);
+  const scene = useThree((s) => s.scene);
+  (window as unknown as { __scene: unknown; __gl: unknown }).__scene = scene;
+  (window as unknown as { __gl: unknown }).__gl = renderer;
   instrumentRenderer(renderer);
+  patchClock(clock);
   r3fUseFrame(frameBegin, -10000);
   r3fUseFrame(frameEnd, 10000);
   return null;
+}
+
+/**
+ * "Phone cadence" (dev only): with window.__perfFixedDt = 1/60 every frame advances the clock (and so
+ * every useFrame delta, the sim accumulator and all animation) by exactly that step, whatever the real
+ * frame time is. Under SwiftShader (a few fps) this makes the per-frame workload identical to a 60 Hz
+ * device: 2 sim steps per frame, the same store changes per frame, the same particle counts.
+ */
+function patchClock(clock: { getDelta: () => number; elapsedTime: number; __perf?: boolean }) {
+  if (clock.__perf) return;
+  clock.__perf = true;
+  const orig = clock.getDelta.bind(clock);
+  clock.getDelta = () => {
+    const real = orig();
+    const fixed = (window as unknown as { __perfFixedDt?: number }).__perfFixedDt;
+    if (!fixed) return real;
+    clock.elapsedTime += fixed - real;
+    return fixed;
+  };
 }
 
 /* ------------------------------------------------------------------ React commits */
@@ -186,12 +210,13 @@ export function instrumentRenderer(renderer: unknown): void {
     const tri = r.info.render.triangles;
     const t0 = performance.now();
     render(...a);
-    const s = scope('gl.render');
+    const sc = a[0] as { children?: unknown[] } | undefined;
+    const s = scope((sc?.children?.length ?? 0) > 4 ? 'gl.render:scene' : 'gl.render:post');
     s.cur += performance.now() - t0;
     s.calls++;
-    // composer disables autoReset; count deltas
-    frameGl.calls += Math.max(0, r.info.render.calls - before);
-    frameGl.triangles += Math.max(0, r.info.render.triangles - tri);
+    // with info.autoReset the counters restart at every render() call
+    frameGl.calls += r.info.autoReset ? r.info.render.calls : r.info.render.calls - before;
+    frameGl.triangles += r.info.autoReset ? r.info.render.triangles : r.info.render.triangles - tri;
   };
 }
 

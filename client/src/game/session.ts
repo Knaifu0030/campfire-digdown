@@ -72,6 +72,32 @@ function dispatch(events: readonly SimEvent[]) {
   }
 }
 
+/**
+ * Render interpolation (view only): the sim steps at 120 Hz, displays run at 60/90/120/144 Hz, so a frame
+ * covers 1, 2 or a varying number of steps (90 Hz: 1,1,2,...). Drawing the player at the last step's
+ * position makes its on-screen speed beat by up to one step (~0.08 world units at max fall speed,
+ * ~0.25 while dashing). The player and the follow camera draw at
+ *   prev + (current - prev) * alpha,  alpha = accumulator / FIXED_DT
+ * i.e. between the last two sim states (at most one step = 8.3 ms behind). The sim is untouched.
+ */
+export const renderLerp = { alpha: 1, prevX: 0, prevY: 0 };
+
+/** Interpolated player position for drawing (see renderLerp). */
+export function playerRenderX(): number {
+  const p = sim.player;
+  return renderLerp.prevX + (p.visualX - renderLerp.prevX) * renderLerp.alpha;
+}
+export function playerRenderY(): number {
+  const p = sim.player;
+  return renderLerp.prevY + (p.y - renderLerp.prevY) * renderLerp.alpha;
+}
+
+function snapRenderLerp() {
+  renderLerp.prevX = sim.player.visualX;
+  renderLerp.prevY = sim.player.y;
+  renderLerp.alpha = 1;
+}
+
 const driver = {
   accumulator: 0,
   /** True once assist slow mode was on at any point of the current run (such runs skip the leaderboards). */
@@ -105,6 +131,7 @@ export function startRun(opts: StartRunOptions | RunMode = 'normal'): RunConfig 
   driver.pending.moveLeft = false;
   driver.pending.moveRight = false;
   driver.pending.dash = false;
+  snapRenderLerp();
   useGameStore.getState().beginRun(config);
   return config;
 }
@@ -150,6 +177,8 @@ export function advanceSim(frameDelta: number, input: SimInput): boolean {
   while (driver.accumulator >= FIXED_DT) {
     driver.accumulator -= FIXED_DT;
     recordReplayInput(sim.tick + 1, pending); // exactly the input this step gets (net/recorder)
+    renderLerp.prevX = sim.player.visualX;
+    renderLerp.prevY = sim.player.y;
     const t0 = perfNow();
     stepSim(FIXED_DT, pending);
     perfAdd('sim.step', t0);
@@ -159,9 +188,13 @@ export function advanceSim(frameDelta: number, input: SimInput): boolean {
     if (sim.events.length > 0) dispatch(sim.events);
     if (sim.gameOver) {
       driver.accumulator = 0;
+      snapRenderLerp();
       return true;
     }
   }
+  renderLerp.alpha = driver.accumulator / FIXED_DT;
+  // a teleport (revive, dev tools) must not be drawn as a slide
+  if (Math.abs(sim.player.y - renderLerp.prevY) > 2) snapRenderLerp();
   return false;
 }
 

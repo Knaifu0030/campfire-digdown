@@ -4,6 +4,7 @@ import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { MeshBuilder, ringXZ, type V3 } from '../tools/meshBuilder';
 import { mulberry32 } from './rng';
+import { sessionAsset } from '../sessionAsset';
 
 function flameTongue(h: number, r: number, seed: number): THREE.BufferGeometry {
   const rnd = mulberry32(seed);
@@ -43,7 +44,7 @@ export default function Campfire({ position, scale = 1 }: { position: [number, n
   const emberMesh = useRef<THREE.InstancedMesh>(null);
   const coalMat = useRef<THREE.MeshBasicMaterial>(null);
 
-  const { logs, stones, tongues, flameMat, emberGeo, emberMat, glowMatA, glowGeo, ember } = useMemo(() => {
+  const art = useMemo(() => sessionAsset('menu:campfire', () => {
     const b = new MeshBuilder(0.8);
     // teepee of logs
     const BARK = ['#4a2e1c', '#5a3a22', '#3a2416'];
@@ -109,7 +110,8 @@ export default function Campfire({ position, scale = 1 }: { position: [number, n
       logs: { geo: b.build(), mat: std }, stones: { geo: sb.build(), mat: st }, tongues: tg, flameMat: fm,
       emberGeo: eg, emberMat: em, glowMatA: ga, glowGeo: gg, ember: emberState,
     };
-  }, []);
+  }), []);
+  const { logs, stones, tongues, flameMat, emberGeo, emberMat, glowMatA, glowGeo, ember } = art;
 
   const tmp = useMemo(() => ({ m: new THREE.Matrix4(), p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() }), []);
 

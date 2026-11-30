@@ -14,12 +14,18 @@ import { HUD_UNIT_VAR, U } from './ui/hudUnit';
 import { announce } from './ui/announce';
 import * as haptics from './ui/haptics';
 import { MILESTONE_EVENT, onBiomeArrival, type BiomeArrival } from './art/biomeEvents';
+import { useStoreBinding } from './useStoreBinding';
 
 /**
  * In-run HUD. Layout rule: everything lives in the two side columns (score/gems/combo/heat on the left,
  * depth/pause/powerups/status/events on the right) plus a small dash indicator at the bottom centre, so the
  * shaft's centre column (player + incoming blocks) stays clear from 360x640 to 1920x1080.
  * Numbers are <Num> (Inter, tabular); icons + text always accompany colour.
+ *
+ * Performance: values that change every frame or every row (score, depth, gems, bars, rings, countdowns)
+ * are written straight to the DOM through useStoreBinding (transient store subscriptions); React state
+ * and selectors only carry discrete changes (shown/hidden, thresholds, combo count), so steady play
+ * causes no React commits per frame.
  */
 
 /**
@@ -102,9 +108,6 @@ function biomeName(depth: number): string {
 }
 
 export default function GameHUD() {
-  const depth = useGameStore((s) => s.depth);
-  const gems = useGameStore((s) => s.gems);
-  const score = useGameStore((s) => s.score);
   const activeEvent = useGameStore((s) => s.activeEvent);
   const pendingEvent = useGameStore((s) => s.pendingEvent);
   const touch = useTouchControlsActive();
@@ -121,12 +124,9 @@ export default function GameHUD() {
       <BiomeBanner />
 
       <div className="hud-col hud-left">
-        <div className="hud-card" aria-label={`Score ${Math.floor(score)}`}>
-          <div className="hud-lab">Score</div>
-          <Num className="hud-score dd-ts" style={{ display: 'block', fontWeight: 800 }}>{fmt(score)}</Num>
-        </div>
-        <div ref={gemRef} className="hud-chip" data-hud-gems="" style={{ color: UI.gold, borderColor: 'rgba(255,210,62,.5)' }} aria-label={`Gems ${gems}`}>
-          <HIcon name="gem" s={16} /><Num style={{ fontSize: U(16) }}>{fmt(gems)}</Num><span className="hud-t">Gems</span>
+        <ScoreCard />
+        <div ref={gemRef} className="hud-chip" data-hud-gems="" style={{ color: UI.gold, borderColor: 'rgba(255,210,62,.5)' }}>
+          <HIcon name="gem" s={16} /><Num style={{ fontSize: U(16) }}><LiveNum pick={pickGems} label="Gems" labelTarget={gemRef} /></Num><span className="hud-t">Gems</span>
         </div>
         <Combo />
         <Heat />
@@ -135,7 +135,7 @@ export default function GameHUD() {
 
       <div className="hud-col hud-right">
         <div className="hud-row" style={{ alignItems: 'flex-start', gap: U(8) }}>
-          <DepthCard depth={depth} />
+          <DepthCard />
           <div style={{ pointerEvents: 'auto' }}>
             <IconButton small variant="ghost" icon="pause" label="Pause (Esc)" tabIndex={-1} onClick={() => useGameStore.getState().togglePause()} />
           </div>
@@ -152,13 +152,40 @@ export default function GameHUD() {
 
 /* ------------------------------------------------------------------ */
 
+/** A number kept current by a transient store binding (no re-render); optionally mirrors it into an aria-label. */
+function LiveNum({ pick, label, labelTarget }: { pick: (s: ReturnType<typeof useGameStore.getState>) => number; label?: string; labelTarget?: React.RefObject<HTMLElement> }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useStoreBinding(pick, (v) => {
+    const el = ref.current;
+    if (el) el.textContent = fmt(v);
+    if (label && labelTarget?.current) labelTarget.current.setAttribute('aria-label', `${label} ${Math.floor(v)}`);
+  });
+  return <span ref={ref}>{fmt(pick(useGameStore.getState()))}</span>;
+}
+const pickScore = (s: { score: number }) => s.score;
+const pickGems = (s: { gems: number }) => s.gems;
+const pickDepth = (s: { depth: number }) => s.depth;
+
+function ScoreCard() {
+  const ref = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={ref} className="hud-card">
+      <div className="hud-lab">Score</div>
+      <Num className="hud-score dd-ts" style={{ display: 'block', fontWeight: 800 }}><LiveNum pick={pickScore} label="Score" labelTarget={ref} /></Num>
+    </div>
+  );
+}
+
 /** Icon scaled by the HUD unit. */
 function HIcon({ name, s, style }: { name: IconName; s: number; style?: CSSProperties }) {
   return <Icon name={name} size={s} style={{ width: hu(s), height: hu(s), ...style }} />;
 }
 
-function DepthCard({ depth }: { depth: number }) {
+function DepthCard() {
   const ref = useRef<HTMLDivElement>(null);
+  // the biome name only changes at a boundary: the only re-render this card needs
+  const biome = useGameStore((s) => biomeName(s.depth));
+  useStoreBinding(pickDepth, (d) => ref.current?.setAttribute('aria-label', `Depth ${Math.floor(d)} metres, ${biomeName(d)}`));
   // Every 100 m: a soft pulse on the depth readout + a light tick (no banner, nothing over the shaft).
   useEffect(() => {
     const on = (e: Event) => {
@@ -179,9 +206,9 @@ function DepthCard({ depth }: { depth: number }) {
     return () => window.removeEventListener(MILESTONE_EVENT, on);
   }, []);
   return (
-    <div ref={ref} className="hud-card" style={{ textAlign: 'right' }} aria-label={`Depth ${Math.floor(depth)} metres, ${biomeName(depth)}`}>
-      <div className="hud-biome dd-ts" style={{ whiteSpace: 'nowrap' }}>{biomeName(depth)}</div>
-      <Num className="hud-depth dd-ts" style={{ display: 'block', fontWeight: 800 }}>{fmt(depth)}<span style={{ fontSize: '.55em', marginLeft: 2, opacity: .8 }}>m</span></Num>
+    <div ref={ref} className="hud-card" style={{ textAlign: 'right' }}>
+      <div className="hud-biome dd-ts" style={{ whiteSpace: 'nowrap' }}>{biome}</div>
+      <Num className="hud-depth dd-ts" style={{ display: 'block', fontWeight: 800 }}><LiveNum pick={pickDepth} /><span style={{ fontSize: '.55em', marginLeft: 2, opacity: .8 }}>m</span></Num>
     </div>
   );
 }
@@ -231,12 +258,15 @@ function BiomeBanner() {
 function Combo() {
   const combo = useGameStore((s) => s.combo);
   const multiplier = useGameStore((s) => s.multiplier);
-  const pct = useGameStore((s) => s.comboTimerPct);
+  const low = useGameStore((s) => s.comboTimerPct < 0.3);
+  const bar = useRef<HTMLDivElement>(null);
+  useStoreBinding((s) => s.comboTimerPct, (pct) => {
+    if (bar.current) bar.current.style.width = `${pct * 100}%`;
+  }, [combo > 0]);
   if (combo <= 0) return null;
   // The multiplier grows from x1 to x5: scale the text with it so a big streak is unmissable.
   const size = 20 + Math.min(4, Math.max(0, multiplier - 1)) * 6;
   const hot = multiplier >= 3;
-  const low = pct < 0.3;
   const color = hot ? '#ff7a4a' : UI.ember;
   return (
     <div className="hud-card" style={{ minWidth: hu(96), borderColor: low ? 'rgba(255,100,70,.8)' : hot ? 'rgba(255,138,60,.7)' : undefined, boxShadow: hot ? '0 0 18px rgba(255,138,60,.35)' : undefined }}
@@ -249,7 +279,7 @@ function Combo() {
         <span className="hud-lab" style={{ whiteSpace: 'nowrap' }}>Combo <Num style={{ fontSize: U(12), color: UI.ink }}>{combo}</Num></span>
       </div>
       <div style={{ marginTop: U(5), height: U(6), borderRadius: 3, background: 'rgba(255,255,255,.14)', overflow: 'hidden' }}>
-        <div className="hud-bar-fill" style={{ width: `${pct * 100}%`, height: '100%', borderRadius: 3, background: low ? 'linear-gradient(90deg,#ff4433,#ff7744)' : 'linear-gradient(90deg,#ff9a2e,#ffd36a)' }} />
+        <div ref={bar} className="hud-bar-fill" style={{ width: `${useGameStore.getState().comboTimerPct * 100}%`, height: '100%', borderRadius: 3, background: low ? 'linear-gradient(90deg,#ff4433,#ff7744)' : 'linear-gradient(90deg,#ff9a2e,#ffd36a)' }} />
       </div>
       {low && <div className="hud-lab" style={{ marginTop: U(3), color: '#ff9a86' }}>Running out</div>}
     </div>
@@ -257,19 +287,28 @@ function Combo() {
 }
 
 function Heat() {
-  const heat = useGameStore((s) => s.heat);
-  if (heat <= 0) return null;
-  const hot = heat > 0.7;
+  const on = useGameStore((s) => s.heat > 0);
+  const hot = useGameStore((s) => s.heat > 0.7);
+  const card = useRef<HTMLDivElement>(null);
+  const num = useRef<HTMLSpanElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  useStoreBinding((s) => s.heat, (heat) => {
+    const h = Math.min(1, heat);
+    if (num.current) num.current.textContent = `${Math.round(h * 100)}%`;
+    if (bar.current) bar.current.style.width = `${h * 100}%`;
+    card.current?.setAttribute('aria-label', `Heat ${Math.round(heat * 100)} percent${heat > 0.7 ? ', overheating' : ''}`);
+  }, [on]);
+  if (!on) return null;
   return (
-    <div className="hud-card hud-heat" role="img" aria-label={`Heat ${Math.round(heat * 100)} percent${hot ? ', overheating' : ''}`}
+    <div ref={card} className="hud-card hud-heat" role="img"
       style={{ borderColor: hot ? 'rgba(255,60,30,.85)' : 'rgba(255,120,40,.4)', animation: hot ? 'hud-heat .5s ease-in-out infinite' : undefined }}>
       <div className="hud-row" style={{ gap: U(6) }}>
         <HIcon name={hot ? 'warning' : 'flame'} s={16} style={{ color: hot ? '#ff6a4c' : '#ffb028' }} />
         <span className="hud-lab" style={{ color: hot ? '#ff9a86' : UI.inkDim }}>{hot ? 'Overheat' : 'Heat'}</span>
-        <Num style={{ fontSize: U(12), marginLeft: 'auto' }}>{Math.round(Math.min(1, heat) * 100)}%</Num>
+        <Num style={{ fontSize: U(12), marginLeft: 'auto' }}><span ref={num} /></Num>
       </div>
       <div style={{ marginTop: U(4), width: hu(96), maxWidth: '100%', height: U(7), background: 'rgba(255,255,255,.14)', borderRadius: 4, overflow: 'hidden', position: 'relative' }}>
-        <div className="hud-bar-fill" style={{ width: `${Math.min(1, heat) * 100}%`, height: '100%', background: 'linear-gradient(90deg,#ffb028,#ff5a1f 60%,#e01818)' }} />
+        <div ref={bar} className="hud-bar-fill" style={{ height: '100%', background: 'linear-gradient(90deg,#ffb028,#ff5a1f 60%,#e01818)' }} />
         {/* a fixed tick at the 70% overheat threshold: readable without colour */}
         <i style={{ position: 'absolute', left: '70%', top: 0, bottom: 0, width: 2, background: 'rgba(255,255,255,.75)' }} />
       </div>
@@ -297,37 +336,47 @@ function RunChips() {
 
 /* ------------------------------------------------------------------ */
 
-function RadialChip({ icon, color, label, timer, id }: { icon: IconName; color: string; label: string; timer: number; id: string }) {
+type Pick = (s: ReturnType<typeof useGameStore.getState>) => number;
+const pickShield: Pick = (s) => s.shieldTimer;
+const pickMagnet: Pick = (s) => s.magnetTimer;
+const pickDrill: Pick = (s) => s.drillTimer;
+const pickSpeed: Pick = (s) => s.speedBurstTimer;
+
+/** Power-up chip; the ring, seconds, low-time blink and aria-label follow the timer without re-rendering. */
+function RadialChip({ icon, color, label, timer, id }: { icon: IconName; color: string; label: string; timer: Pick; id: string }) {
   const max = useRef(0);
-  if (timer > max.current) max.current = timer;
-  const frac = max.current > 0 ? Math.min(1, timer / max.current) : 0;
+  const root = useRef<HTMLDivElement>(null);
+  const ring = useRef<SVGCircleElement>(null);
+  const secsEl = useRef<HTMLSpanElement>(null);
   // SVG in a 40-unit box scaled by the HUD unit.
   const size = 40;
   const r = 17;
   const c = 2 * Math.PI * r;
-  const low = timer <= 3 && max.current > 3;
-  const secs = timer >= 100 ? '99+' : String(Math.ceil(timer));
+  useStoreBinding(timer, (t) => {
+    if (t > max.current) max.current = t;
+    const frac = max.current > 0 ? Math.min(1, t / max.current) : 0;
+    ring.current?.setAttribute('stroke-dashoffset', String(c * (1 - frac)));
+    if (secsEl.current) secsEl.current.textContent = `${t >= 100 ? '99+' : String(Math.ceil(t))}s`;
+    root.current?.classList.toggle('hud-pu--low', t <= 3 && max.current > 3);
+    root.current?.setAttribute('aria-label', `${label} ${Math.ceil(t)} seconds left`);
+  });
   return (
-    <div className={`hud-pu hud-pu--${id} ${low ? 'hud-pu--low' : ''}`} role="img" aria-label={`${label} ${Math.ceil(timer)} seconds left`}>
+    <div ref={root} className={`hud-pu hud-pu--${id}`} role="img">
       <div style={{ position: 'relative', width: hu(size), height: hu(size), display: 'grid', placeItems: 'center', color }}>
         <svg viewBox={`0 0 ${size} ${size}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'rotate(-90deg)' }} aria-hidden="true">
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.16)" strokeWidth={4} />
-          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={4} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} />
+          <circle ref={ring} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={4} strokeLinecap="round" strokeDasharray={c} />
         </svg>
         <HIcon name={icon} s={18} />
       </div>
       <span className="hud-t" style={{ color }}>{label}</span>
-      <Num style={{ fontSize: U(14), minWidth: hu(20), textAlign: 'right' }} className="dd-ts">{secs}s</Num>
+      <Num style={{ fontSize: U(14), minWidth: hu(20), textAlign: 'right' }} className="dd-ts"><span ref={secsEl} /></Num>
     </div>
   );
 }
 
 /** Only ACTIVE powerups are shown, each with a radial countdown ring. */
 function PowerupTray() {
-  const shield = useGameStore((s) => s.shieldTimer);
-  const magnet = useGameStore((s) => s.magnetTimer);
-  const drill = useGameStore((s) => s.drillTimer);
-  const speed = useGameStore((s) => s.speedBurstTimer);
   const shieldOn = useGameStore((s) => s.shieldActive);
   const magnetOn = useGameStore((s) => s.magnetActive);
   const drillOn = useGameStore((s) => s.drillActive);
@@ -335,20 +384,29 @@ function PowerupTray() {
   if (!shieldOn && !magnetOn && !drillOn && !speedOn) return null;
   return (
     <div className="hud-tray">
-      {shieldOn && <RadialChip icon="shield" color={OBJECT.shield} label="Shield" id="shield" timer={shield} />}
-      {magnetOn && <RadialChip icon="magnet" color={OBJECT.magnet} label="Magnet" id="magnet" timer={magnet} />}
-      {drillOn && <RadialChip icon="drill" color={OBJECT.drill} label="Drill" id="drill" timer={drill} />}
-      {speedOn && <RadialChip icon="bolt" color={OBJECT.speed} label="Speed" id="speed" timer={speed} />}
+      {shieldOn && <RadialChip icon="shield" color={OBJECT.shield} label="Shield" id="shield" timer={pickShield} />}
+      {magnetOn && <RadialChip icon="magnet" color={OBJECT.magnet} label="Magnet" id="magnet" timer={pickMagnet} />}
+      {drillOn && <RadialChip icon="drill" color={OBJECT.drill} label="Drill" id="drill" timer={pickDrill} />}
+      {speedOn && <RadialChip icon="bolt" color={OBJECT.speed} label="Speed" id="speed" timer={pickSpeed} />}
     </div>
   );
 }
 
 function EventBanner({ pending, active }: { pending: GameEvent; active: GameEvent }) {
-  const warningLeft = useGameStore((s) => s.warningLeft);
-  const timeLeft = useGameStore((s) => s.eventTimeLeft);
   const total = useRef(0);
+  const warnEl = useRef<HTMLSpanElement>(null);
+  const barEl = useRef<HTMLDivElement>(null);
+  const leftEl = useRef<HTMLSpanElement>(null);
   useEffect(() => addSimEventListener((e) => { if (e.type === 'eventStarted') total.current = e.duration; }), []);
-  if (timeLeft > total.current) total.current = timeLeft;
+  useStoreBinding((s) => s.warningLeft, (w) => {
+    if (warnEl.current) warnEl.current.textContent = `${w.toFixed(1)}s`;
+  }, [pending]);
+  useStoreBinding((s) => s.eventTimeLeft, (timeLeft) => {
+    if (timeLeft > total.current) total.current = timeLeft;
+    const frac = total.current > 0 ? Math.min(1, timeLeft / total.current) : 0;
+    if (barEl.current) barEl.current.style.width = `${frac * 100}%`;
+    if (leftEl.current) leftEl.current.textContent = `${Math.ceil(timeLeft)}s`;
+  }, [active]);
   return (
     <div className="hud-tray">
       {pending !== GameEvent.NONE && (() => {
@@ -357,21 +415,20 @@ function EventBanner({ pending, active }: { pending: GameEvent; active: GameEven
           <div key={pending} className="hud-banner hud-banner--warn" style={{ ['--c' as string]: i.color }} role="status">
             <div className="hud-lab" style={{ color: '#ffb0a0', display: 'flex', alignItems: 'center', gap: U(5) }}><HIcon name="warning" s={13} />Warning</div>
             <div className="hud-banner-t"><HIcon name={i.icon} s={17} />{i.label}</div>
-            <div className="hud-lab" style={{ color: UI.ink }}>Incoming <Num style={{ fontSize: U(13) }}>{warningLeft.toFixed(1)}s</Num></div>
+            <div className="hud-lab" style={{ color: UI.ink }}>Incoming <Num style={{ fontSize: U(13) }}><span ref={warnEl} /></Num></div>
           </div>
         );
       })()}
       {active !== GameEvent.NONE && (() => {
         const i = EVENT_INFO[active];
-        const frac = total.current > 0 ? Math.min(1, timeLeft / total.current) : 0;
         return (
           <div key={active} className="hud-banner" style={{ ['--c' as string]: i.color }}>
             <div className="hud-banner-t"><HIcon name={i.icon} s={17} />{i.label}</div>
             <div className="hud-row" style={{ gap: U(6) }}>
               <div style={{ flex: 1, height: U(5), borderRadius: 3, background: 'rgba(255,255,255,.16)', overflow: 'hidden' }}>
-                <div className="hud-bar-fill" style={{ width: `${frac * 100}%`, height: '100%', background: i.color }} />
+                <div ref={barEl} className="hud-bar-fill" style={{ height: '100%', background: i.color }} />
               </div>
-              <Num style={{ fontSize: U(13) }}>{Math.ceil(timeLeft)}s</Num>
+              <Num style={{ fontSize: U(13) }}><span ref={leftEl} /></Num>
             </div>
           </div>
         );
@@ -381,13 +438,13 @@ function EventBanner({ pending, active }: { pending: GameEvent; active: GameEven
 }
 
 function DashIndicator() {
-  const pct = useGameStore((s) => s.dashCooldownPct);
+  const recharging = useGameStore((s) => s.dashCooldownPct > 0);
   const bindings = useControlsStore((s) => s.bindings);
   const key = bindings.find((b) => b.action === 'dash')?.keys[0];
   return (
     <div className="hud-bottom">
-      <DashRing ready={1 - pct} size={46} stroke={4} />
-      <span className="hud-lab dd-ts" style={{ fontSize: U(11), color: pct > 0 ? UI.inkDim : UI.cool }}>{pct > 0 ? 'Recharging' : `Dash${key ? ` · ${getKeyLabel(key)}` : ''}`}</span>
+      <DashRing live size={46} stroke={4} />
+      <span className="hud-lab dd-ts" style={{ fontSize: U(11), color: recharging ? UI.inkDim : UI.cool }}>{recharging ? 'Recharging' : `Dash${key ? ` · ${getKeyLabel(key)}` : ''}`}</span>
     </div>
   );
 }
@@ -461,7 +518,7 @@ function FlashOverlay() {
 function EdgeAlerts() {
   const invulnerable = useGameStore((s) => s.invulnerable);
   const pending = useGameStore((s) => s.pendingEvent) !== GameEvent.NONE;
-  const heat = useGameStore((s) => s.heat);
+  const overheat = useGameStore((s) => s.heat > 0.7);
   const glow = (shadow: string, anim: string) => (
     <div className="hud-edge" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', boxShadow: shadow, animation: anim }} />
   );
@@ -469,7 +526,7 @@ function EdgeAlerts() {
     <>
       {invulnerable && glow('inset 0 0 70px 10px rgba(255,235,160,.5)', 'hud-edge .5s ease-in-out infinite')}
       {pending && glow('inset 0 0 50px 4px rgba(255,74,42,.45)', 'hud-edge .6s ease-in-out infinite')}
-      {heat > 0.7 && glow('inset 0 0 60px 8px rgba(255,90,20,.4)', 'hud-edge .7s ease-in-out infinite')}
+      {overheat && glow('inset 0 0 60px 8px rgba(255,90,20,.4)', 'hud-edge .7s ease-in-out infinite')}
     </>
   );
 }

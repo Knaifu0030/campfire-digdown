@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { sessionAsset } from './sessionAsset';
 import { useFrame } from '../perf';
 import * as THREE from 'three';
 import { sim } from '../sim/simulation';
@@ -42,7 +43,7 @@ function spire(): THREE.BufferGeometry {
 /** Far gradient glow + dark parallax rock silhouettes behind the shaft. */
 export default function Backdrop() {
   const glowRef = useRef<THREE.Mesh>(null);
-  const ctx = useMemo(() => {
+  const ctx = useMemo(() => sessionAsset('backdrop', () => {
     const geo = spire();
     const mat = makeArtMaterial({ roughness: 1 });
     const mesh = new THREE.InstancedMesh(geo, mat, CAP);
@@ -85,18 +86,9 @@ export default function Backdrop() {
         blend: createBiomeBlend(),
       },
     };
-  }, []);
+  }), []);
 
-  useEffect(
-    () => () => {
-      ctx.geo.dispose();
-      ctx.mat.dispose();
-      ctx.tex.dispose();
-      ctx.glowMat.dispose();
-      ctx.mesh.dispose();
-    },
-    [ctx],
-  );
+  // ctx is a session asset (art/sessionAsset): reused by every run, never disposed
 
   useFrame((state) => {
     const store = useGameStore.getState();

@@ -1,13 +1,15 @@
 import { useEffect, useMemo } from 'react';
+import { sessionAsset } from './sessionAsset';
 import { useFrame } from '../perf';
 import * as THREE from 'three';
 import { sim } from '../sim/simulation';
 import { useGameStore } from '../useGameStore';
 import { MAX_SPEED } from '../constants';
 import { createBiomeBlend, getBiomeBlend } from './biome';
-import { getQuality } from './quality';
+import { getTierParams } from './quality';
 import { isReducedMotion } from './motionPrefs';
 import { viewDt } from '../timeScale';
+import { uploadRange, writeQuatTRS } from './instancing';
 
 const N = 48;
 
@@ -18,7 +20,7 @@ const N = 48;
  * of max speed, full on dash. Hidden under reduced motion.
  */
 export default function SpeedLines() {
-  const ctx = useMemo(() => {
+  const ctx = useMemo(() => sessionAsset('speedlines', () => {
     const geo = new THREE.PlaneGeometry(1, 1);
     const mat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     const mesh = new THREE.InstancedMesh(geo, mat, N);
@@ -41,8 +43,12 @@ export default function SpeedLines() {
       t: { m: new THREE.Matrix4(), p: new THREE.Vector3(), s: new THREE.Vector3(), c: new THREE.Color(), q: new THREE.Quaternion() },
       intensity: 0,
     };
-  }, []);
-  useEffect(() => () => { ctx.geo.dispose(); ctx.mat.dispose(); ctx.mesh.dispose(); }, [ctx]);
+  }), []);
+  // session asset (reused by every run): reset the fade instead of disposing
+  useEffect(() => {
+    ctx.intensity = 0;
+    ctx.mesh.count = 0;
+  }, [ctx]);
 
   useFrame((state, delta) => {
     const store = useGameStore.getState();
@@ -58,7 +64,7 @@ export default function SpeedLines() {
     const target = isReducedMotion() ? 0 : Math.max(0, (sp - 0.35) / 0.65);
     ctx.intensity += (target - ctx.intensity) * Math.min(1, 6 * (delta > 0 ? Math.min(delta, 0.05) : 0.016));
     const I = ctx.intensity;
-    const maxN = getQuality() === 'low' ? N >> 1 : N;
+    const maxN = getTierParams().fxScale < 1 ? N >> 1 : N;
     const active = I < 0.02 ? 0 : Math.max(4, Math.round(maxN * Math.min(1, I)));
     mesh.count = active;
     if (active === 0) return;
@@ -68,6 +74,12 @@ export default function SpeedLines() {
     const aspect = cam.aspect;
     const accent = getBiomeBlend(-p.y / 1.1, ctx.blend).accent;
     const rate = 1.1 + 2.6 * Math.min(sp, 1.3);
+    const me = cam.matrixWorld.elements;
+    const cq = cam.quaternion;
+    const qx = cq.x, qy = cq.y, qz = cq.z, qw = cq.w;
+    const ar = 0.55 + accent.r * 0.9, ag = 0.55 + accent.g * 0.9, ab = 0.55 + accent.b * 0.9;
+    const ma = mesh.instanceMatrix.array as Float32Array;
+    const ca = mesh.instanceColor!.array as Float32Array;
     for (let i = 0; i < active; i++) {
       if (ny[i] > 1.3 || ny[i] < -1.4) {
         const side = Math.random() < 0.5 ? -1 : 1;
@@ -83,16 +95,19 @@ export default function SpeedLines() {
       const halfW = halfH * aspect;
       const L = len[i] * halfH * (0.6 + sp * 1.1);
       const fade = Math.max(0, 1 - Math.pow(Math.abs(ny[i]) / 1.3, 3));
-      t.p.set(nx[i] * halfW, ny[i] * halfH, -d).applyMatrix4(cam.matrixWorld);
-      t.s.set(0.012 * d + 0.012, L, 1);
-      t.m.compose(t.p, cam.quaternion, t.s);
-      mesh.setMatrixAt(i, t.m);
+      // camera-space point -> world (cam.matrixWorld is affine)
+      const lx = nx[i] * halfW, ly = ny[i] * halfH, lz = -d;
+      const wx = me[0] * lx + me[4] * ly + me[8] * lz + me[12];
+      const wy = me[1] * lx + me[5] * ly + me[9] * lz + me[13];
+      const wz = me[2] * lx + me[6] * ly + me[10] * lz + me[14];
+      writeQuatTRS(ma, i * 16, wx, wy, wz, qx, qy, qz, qw, 0.012 * d + 0.012, L, 1);
       const b = fade * Math.min(1, I) * 0.55;
-      t.c.setRGB((0.55 + accent.r * 0.9) * b, (0.55 + accent.g * 0.9) * b, (0.55 + accent.b * 0.9) * b);
-      mesh.setColorAt(i, t.c);
+      ca[i * 3] = ar * b;
+      ca[i * 3 + 1] = ag * b;
+      ca[i * 3 + 2] = ab * b;
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    uploadRange(mesh.instanceMatrix, active);
+    uploadRange(mesh.instanceColor!, active);
   }, 1);
 
   return <primitive object={ctx.mesh} />;

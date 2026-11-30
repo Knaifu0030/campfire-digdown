@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { sessionAsset } from './sessionAsset';
 import { useFrame } from '../perf';
 import * as THREE from 'three';
 import { getCurrentRow, sim } from '../sim/simulation';
@@ -21,7 +22,7 @@ const RING_R = 4.35;
  *  - a ring of light every 100 m at that row that the player falls through.
  */
 export default function Moments() {
-  const ctx = useMemo(() => {
+  const ctx = useMemo(() => sessionAsset('moments', () => {
     const geo = new THREE.TorusGeometry(RING_R, 0.05, 4, 40);
     geo.rotateX(Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
@@ -33,8 +34,8 @@ export default function Moments() {
     mesh.visible = false;
     mesh.renderOrder = 6;
     return { geo, mat, mesh, blend: createBiomeBlend(), c: new THREE.Color() };
-  }, []);
-  useEffect(() => () => { ctx.geo.dispose(); ctx.mat.dispose(); }, [ctx]);
+  }), []);
+  // ctx is a session asset (art/sessionAsset): reused by every run, never disposed
 
   const s = useRef({ lastRow: -1, next: MILESTONE_EVERY, pass: -1, passRow: 0, gen: -1 });
 

@@ -16,6 +16,7 @@ import TouchControls from "./game/TouchControls";
 import Tutorial from "./game/ui/Tutorial";
 import { useNativeIntegration } from "./game/ui/native";
 import { PerfProfiler } from "./game/perf";
+import { getTierParams } from "./game/art/quality";
 
 function App() {
   const phase = useGameStore((s) => s.phase);
@@ -107,8 +108,12 @@ function App() {
             near: 0.1,
             far: 100,
           }}
+          // The composer (GameScene PostFx) renders the scene into its own MSAA target and only draws a
+          // full-screen quad to the canvas, so canvas MSAA would just cost memory + a resolve per frame.
+          // DPR starts at the quality tier's cap; the governor may lower it at runtime.
+          dpr={[1, getTierParams().dprMax]}
           gl={{
-            antialias: true,
+            antialias: false,
             powerPreference: "default",
           }}
           style={{

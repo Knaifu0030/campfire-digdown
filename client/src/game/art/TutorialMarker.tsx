@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { sessionAsset } from './sessionAsset';
 import { useFrame } from '../perf';
 import * as THREE from 'three';
 import { getLaneX, getRowY } from '../constants';
@@ -8,7 +9,7 @@ import { isReducedMotion } from './motionPrefs';
 
 /** Pulsing frame + bobbing arrow on the rock the tutorial is warning about. */
 export default function TutorialMarker() {
-  const ctx = useMemo(() => {
+  const ctx = useMemo(() => sessionAsset('tutorialmarker', () => {
     const outer = new THREE.Shape();
     const rect = (s: THREE.Path, h: number) => {
       s.moveTo(-h, -h); s.lineTo(h, -h); s.lineTo(h, h); s.lineTo(-h, h); s.closePath();
@@ -22,7 +23,7 @@ export default function TutorialMarker() {
     arrowGeo.rotateX(Math.PI); // point down
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(2.4, 0.55, 0.2), toneMapped: false, fog: false, transparent: true, depthTest: false, depthWrite: false,
-      blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true, // additive: one pass looks the same
     });
     const group = new THREE.Group();
     group.visible = false;
@@ -32,8 +33,8 @@ export default function TutorialMarker() {
     frame.renderOrder = arrow.renderOrder = 20;
     group.add(frame, arrow);
     return { frameGeo, arrowGeo, mat, group, frame, arrow };
-  }, []);
-  useEffect(() => () => { ctx.frameGeo.dispose(); ctx.arrowGeo.dispose(); ctx.mat.dispose(); }, [ctx]);
+  }), []);
+  // ctx is a session asset (art/sessionAsset): reused by every run, never disposed
 
   useFrame((state) => {
     const store = useGameStore.getState();

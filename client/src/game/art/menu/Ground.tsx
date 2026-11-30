@@ -4,6 +4,7 @@ import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { MeshBuilder } from '../tools/meshBuilder';
 import { mulberry32 } from './rng';
+import { sessionAsset } from '../sessionAsset';
 
 export const SHAFT_HALF = 4.7;
 export const GROUND_Y = 0.05;
@@ -13,7 +14,7 @@ function stdMat(o: THREE.MeshStandardMaterialParameters = {}) {
 }
 
 export function GroundAndShaft() {
-  const { geo, mat } = useMemo(() => {
+  const art = useMemo(() => sessionAsset('menu:ground', () => {
     const b = new MeshBuilder(0.8);
     const rnd = mulberry32(21);
     const DIRT = '#7a5030';
@@ -61,12 +62,13 @@ export function GroundAndShaft() {
       b.box(side * (SHAFT_HALF - 0.25), GROUND_Y - 0.15, 5.8, 0.55, 0.22, 0.7, '#8a5a2b');
     }
     return { geo: b.build(), mat: stdMat() };
-  }, []);
+  }), []);
+  const { geo, mat } = art;
   return <mesh geometry={geo} material={mat} receiveShadow castShadow />;
 }
 
 export function Scatter({ campX }: { campX: number }) {
-  const { rocks, grass, flowers, mats } = useMemo(() => {
+  const art = useMemo(() => sessionAsset(`menu:scatter:${campX}`, () => {
     const rnd = mulberry32(5);
     const rb = new MeshBuilder(1);
     const gb = new MeshBuilder(0.6);
@@ -112,7 +114,8 @@ export function Scatter({ campX }: { campX: number }) {
     const gm = stdMat({ side: THREE.DoubleSide, roughness: 1 });
     const flm = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
     return { rocks: rb.build(), grass: gb.build(), flowers: fb.build(), mats: { mm, gm, flm } };
-  }, [campX]);
+  }), [campX]);
+  const { rocks, grass, flowers, mats } = art;
   return (
     <>
       <mesh geometry={rocks} material={mats.mm} castShadow receiveShadow />
@@ -126,7 +129,7 @@ export function Scatter({ campX }: { campX: number }) {
 export function Lantern({ position }: { position: [number, number, number] }) {
   const light = useRef<THREE.PointLight>(null);
   const glowMat = useRef<THREE.MeshBasicMaterial>(null);
-  const { post, lamp, mats } = useMemo(() => {
+  const art = useMemo(() => sessionAsset('menu:lantern', () => {
     const p = new MeshBuilder(0.8);
     p.cyl(0, 1.0, 0, 0.09, 0.12, 2.0, 5, '#5a3a22', '#6b4630');
     p.box(0.4, 1.95, 0, 0.9, 0.1, 0.1, '#5a3a22');
@@ -141,7 +144,8 @@ export function Lantern({ position }: { position: [number, number, number] }) {
     const g = new MeshBuilder(0);
     g.box(0.8, 1.62, 0, 0.22, 0.28, 0.22, '#ffcf6a');
     return { post: p.build(), lamp: { frame: l.build(), glow: g.build() }, mats: { std: stdMat() } };
-  }, []);
+  }), []);
+  const { post, lamp, mats } = art;
   useFrame((s) => {
     const t = s.clock.elapsedTime;
     const f = 0.88 + Math.sin(t * 9) * 0.05 + Math.sin(t * 23.3) * 0.04;
@@ -162,11 +166,12 @@ export function Lantern({ position }: { position: [number, number, number] }) {
 
 /** Small cut log used as a seat. */
 export function Stump({ position, rotY = 0 }: { position: [number, number, number]; rotY?: number }) {
-  const { geo, mat } = useMemo(() => {
+  const art = useMemo(() => sessionAsset('menu:stump', () => {
     const b = new MeshBuilder(0.9);
     b.cyl(0, 0.3, 0, 0.36, 0.42, 0.6, 7, '#5e3d25', '#6b4630');
     b.cyl(0, 0.61, 0, 0.34, 0.34, 0.03, 7, '#c79a62', '#b88a54');
     return { geo: b.build(), mat: stdMat() };
-  }, []);
+  }), []);
+  const { geo, mat } = art;
   return <mesh geometry={geo} material={mat} position={position} rotation={[0, rotY, 0]} castShadow receiveShadow />;
 }

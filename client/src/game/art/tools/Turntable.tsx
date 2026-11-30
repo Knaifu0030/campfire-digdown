@@ -1,5 +1,5 @@
 /** Dev-only close-up viewer: /?turntable=<skin>[&spin=0] renders one tool on a plain backdrop. */
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { buildTool } from './toolModels';
@@ -12,6 +12,7 @@ export function turntableSkin(): string | null {
 export default function Turntable({ skin }: { skin: string }) {
   const ref = useRef<THREE.Group>(null);
   const rig = useMemo(() => buildTool(skin), [skin]);
+  useEffect(() => () => rig.dispose(), [rig]);
   const spin = new URLSearchParams(window.location.search).get('spin') !== '0';
   const angle = parseFloat(new URLSearchParams(window.location.search).get('angle') ?? '0');
   useFrame((state) => {

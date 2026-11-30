@@ -16,7 +16,7 @@ import { sim } from './sim/simulation';
 import { BIOME_COLORS, createBiomeBlend, getBiomeBlend } from './art/biome';
 import { OBJECT, UI } from './art/palette';
 import { hash3, hashByte } from './art/rng';
-import { getQuality } from './art/quality';
+import { getTierParams } from './art/quality';
 import { isReducedMotion, isReduceFlashes } from './art/motionPrefs';
 import type { PowerupKind } from './sim/events';
 
@@ -114,9 +114,9 @@ const scratchBlend = createBiomeBlend();
 const _c = new THREE.Color();
 const _c2 = new THREE.Color();
 
-/** Count scale: low quality halves, reduced motion trims. */
+/** Count scale: lower quality tiers halve, reduced motion trims. */
 function qf(): number {
-  return (getQuality() === 'low' ? 0.5 : 1) * (isReducedMotion() ? 0.7 : 1);
+  return getTierParams().fxScale * (isReducedMotion() ? 0.7 : 1);
 }
 const cnt = (n: number) => Math.max(1, Math.round(n * qf()));
 
@@ -379,7 +379,6 @@ export function emitBiomeMotes(c: readonly [number, number, number]) {
 }
 
 // ---------------------------------------------------------------- update
-const _t = { dx: 0, dy: 0, dz: 0 };
 
 function updatePool(p: Pool, dt: number) {
   for (let i = p.n - 1; i >= 0; i--) {
@@ -391,18 +390,19 @@ function updatePool(p: Pool, dt: number) {
     if (p.home[i] > 0) {
       p.hd[i] -= dt;
       if (p.hd[i] <= 0) {
-        _t.dx = homeTarget.x - p.x[i];
-        _t.dy = homeTarget.y - p.y[i];
-        _t.dz = homeTarget.z - p.z[i];
-        const d = Math.hypot(_t.dx, _t.dy, _t.dz) + 1e-4;
+        // locals + sqrt (not a scratch object + Math.hypot): no garbage in the per-particle loop
+        const dx = homeTarget.x - p.x[i];
+        const dy = homeTarget.y - p.y[i];
+        const dz = homeTarget.z - p.z[i];
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-4;
         if (d < 0.5) {
           p.free(i);
           continue;
         }
         const a = (48 + (0.7 - Math.min(0.7, p.life[i])) * 90) * dt;
-        p.vx[i] += (_t.dx / d) * a;
-        p.vy[i] += (_t.dy / d) * a;
-        p.vz[i] += (_t.dz / d) * a;
+        p.vx[i] += (dx / d) * a;
+        p.vy[i] += (dy / d) * a;
+        p.vz[i] += (dz / d) * a;
       }
     }
     p.vy[i] += p.grav[i] * dt;
@@ -414,5 +414,5 @@ function updatePool(p: Pool, dt: number) {
 }
 
 export function updateVfx(dt: number) {
-  for (const p of ALL_POOLS) updatePool(p, dt);
+  for (let i = 0; i < ALL_POOLS.length; i++) updatePool(ALL_POOLS[i], dt);
 }

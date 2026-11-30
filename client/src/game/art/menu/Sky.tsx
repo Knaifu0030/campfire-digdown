@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { useFrame } from '../../perf';
 import * as THREE from 'three';
 import { mulberry32 } from './rng';
+import { sessionAsset } from '../sessionAsset';
 
 const DOME_V = /* glsl */ `
 varying vec3 vDir;
@@ -61,7 +62,7 @@ function ridge(seed: number, z: number, base: number, amp: number, color: string
 }
 
 export default function Sky() {
-  const { starGeo, starMat, hills, moonGeo, haloGeo, moonMat, haloMat } = useMemo(() => {
+  const art = useMemo(() => sessionAsset('menu:sky', () => {
     const rnd = mulberry32(7);
     const N = 360;
     const pos = new Float32Array(N * 3);
@@ -105,7 +106,8 @@ export default function Sky() {
     cx.fillRect(0, 0, 128, 128);
     const hm = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), fog: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
     return { starGeo: sg, starMat: sm, hills: hl, moonGeo: mg, haloGeo: hg, moonMat: mm, haloMat: hm };
-  }, []);
+  }), []);
+  const { starGeo, starMat, hills, moonGeo, haloGeo, moonMat, haloMat } = art;
 
   useFrame((s) => {
     starMat.uniforms.uTime.value = s.clock.elapsedTime;

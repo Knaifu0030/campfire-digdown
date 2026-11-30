@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { sessionAsset } from './sessionAsset';
 import { useFrame } from '../perf';
 import * as THREE from 'three';
 import { flash, sweep } from '../fx';
@@ -32,7 +33,7 @@ void main() {
 /** Full-screen flash + light-sweep overlay, drawn in-scene (clip space) so bloom still applies. */
 export default function ScreenFx() {
   const mesh = useRef<THREE.Mesh>(null);
-  const { geo, mat } = useMemo(() => {
+  const { geo, mat } = useMemo(() => sessionAsset('screenfx', () => {
     const g = new THREE.PlaneGeometry(2, 2);
     const m = new THREE.ShaderMaterial({
       vertexShader: VERT,
@@ -49,8 +50,8 @@ export default function ScreenFx() {
       },
     });
     return { geo: g, mat: m };
-  }, []);
-  useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
+  }), []);
+  // geo/mat are a session asset (art/sessionAsset): reused by every run, never disposed
 
   useFrame(() => {
     const m = mesh.current;

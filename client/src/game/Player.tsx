@@ -3,7 +3,7 @@ import { useFrame } from './perf';
 import * as THREE from 'three';
 import { sim } from './sim/simulation';
 import type { SimEvent } from './sim/events';
-import { addSimEventListener } from './session';
+import { addSimEventListener, playerRenderX, playerRenderY } from './session';
 import { useGameStore } from './useGameStore';
 import { vibrateGamepad } from './InputManager';
 import { BlockType, DEATH_DURATION } from './constants';
@@ -12,6 +12,7 @@ import { ShieldBubble, DrillAura, type ShieldHandle, type DrillAuraHandle } from
 import TrailFx from './art/trails/TrailFx';
 import { decorateTool } from './art/toolFx';
 import { viewDt } from './timeScale';
+import { sessionAsset } from './art/sessionAsset';
 
 export enum Controls {
   left = 'left',
@@ -47,17 +48,26 @@ export default function Player() {
   const tintColor = useMemo(() => new THREE.Color(), []);
 
   const skin = useGameStore((s) => s.meta.selectedSkin);
-  const { rig, undo } = useMemo(() => {
-    const r = buildTool(skin);
-    return { rig: r, undo: decorateTool(r) };
-  }, [skin]);
-  useEffect(
-    () => () => {
-      undo();
-      rig.dispose();
-    },
-    [rig, undo],
+  // The decorated tool is a per-skin session asset (art/sessionAsset): built once, reused by every run.
+  const rig = useMemo(
+    () =>
+      sessionAsset(`tool:${skin}`, () => {
+        const r = buildTool(skin);
+        decorateTool(r);
+        return r;
+      }),
+    [skin],
   );
+  // A previous run may have ended mid-tint / mid-ghost-flash: start from the base material state.
+  useEffect(() => {
+    for (const info of rig.materials) {
+      const m = info.mat;
+      m.emissive.copy(info.baseEmissive);
+      m.emissiveIntensity = info.baseIntensity;
+      m.opacity = info.baseOpacity;
+      if (m.userData.bt !== undefined) m.transparent = m.userData.bt as boolean;
+    }
+  }, [rig]);
 
   // React to simulation events: squash/stretch, tilt, thrust, audio, gamepad rumble.
   useEffect(() => {
@@ -170,7 +180,7 @@ export default function Player() {
     }
 
     if (groupRef.current) {
-      groupRef.current.position.set(p.visualX, p.y, 0);
+      groupRef.current.position.set(playerRenderX(), playerRenderY(), 0);
       groupRef.current.scale.copy(scaleRef.current);
     }
 

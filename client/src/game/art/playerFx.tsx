@@ -6,6 +6,7 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { OBJECT } from './palette';
+import { sessionAsset } from './sessionAsset';
 
 const SHIELD_VERT = /* glsl */ `
 varying vec3 vView;
@@ -43,7 +44,7 @@ export interface ShieldHandle {
 export const ShieldBubble = forwardRef<ShieldHandle, { radius: number }>(function ShieldBubble({ radius }, ref) {
   const group = useRef<THREE.Group>(null);
   const pop = useRef(0);
-  const { geo, edgeGeo, mat, edgeMat } = useMemo(() => {
+  const res = useMemo(() => sessionAsset(`shield:${radius}`, () => {
     const g = new THREE.IcosahedronGeometry(radius, 1);
     const n = g.getAttribute('position').count / 3;
     const face = new Float32Array(n * 3);
@@ -60,6 +61,9 @@ export const ShieldBubble = forwardRef<ShieldHandle, { radius: number }>(functio
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
+      // additive + no depth write: a single pass draws the same image as three's default back-then-front
+      // double pass, without flipping side/needsUpdate (program lookups) twice per frame
+      forceSinglePass: true,
       uniforms: {
         uColor: { value: new THREE.Color(OBJECT.shield).multiplyScalar(0.45) },
         uRim: { value: new THREE.Color('#bfe6ff') },
@@ -70,7 +74,8 @@ export const ShieldBubble = forwardRef<ShieldHandle, { radius: number }>(functio
     const eg = new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(radius * 1.003, 1), 1);
     const em = new THREE.LineBasicMaterial({ color: new THREE.Color('#8fd0ff'), transparent: true, opacity: 0.14, toneMapped: false, depthWrite: false });
     return { geo: g, edgeGeo: eg, mat: m, edgeMat: em };
-  }, [radius]);
+  }), [radius]);
+  const { geo, edgeGeo, mat, edgeMat } = res;
 
   useImperativeHandle(ref, () => ({
     update(t, visible, dt, urgency) {
@@ -115,7 +120,7 @@ export const DrillAura = forwardRef<DrillAuraHandle, object>(function DrillAura(
   const spinA = useRef<THREE.Group>(null);
   const spinB = useRef<THREE.Group>(null);
   const k = useRef(0);
-  const { cone, ring, matA, matB } = useMemo(() => {
+  const res = useMemo(() => sessionAsset('drillAura', () => {
     const lobes = 3;
     const per = lobes * 2;
     const NR = 10;
@@ -146,14 +151,15 @@ export const DrillAura = forwardRef<DrillAuraHandle, object>(function DrillAura(
     const ringG = new THREE.TorusGeometry(0.5, 0.025, 4, 14);
     const mk = (o: number) =>
       new THREE.MeshBasicMaterial({
-        vertexColors: true, transparent: true, opacity: o, side: THREE.DoubleSide,
+        vertexColors: true, transparent: true, opacity: o, side: THREE.DoubleSide, forceSinglePass: true,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
       });
     const mb = new THREE.MeshBasicMaterial({
       color: new THREE.Color(1.6, 0.8, 0.15), transparent: true, opacity: 0.8, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     return { cone: g, ring: ringG, matA: mk(0.5), matB: mb };
-  }, []);
+  }), []);
+  const { cone, ring, matA, matB } = res;
 
   useImperativeHandle(ref, () => ({
     update(t, dt, on) {

@@ -13,6 +13,7 @@ import { GroundAndShaft, Scatter, Lantern, Stump, GROUND_Y } from './art/menu/Gr
 import { MeshBuilder } from './art/tools/meshBuilder';
 import { mulberry32 } from './art/menu/rng';
 import { computeFraming, type Framing } from './art/framing';
+import { sessionAsset } from './art/sessionAsset';
 
 /**
  * Menu = a night-time surface diorama seen as a side cut-away: campfire and the
@@ -120,19 +121,19 @@ function MenuSceneInner() {
   const layout = portrait ? PORT : LAND;
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
-  const rig = useMemo<ToolRig>(() => buildTool(skin), [skin]);
+  // menu art is a session asset (art/sessionAsset): built once, kept for the next visit to the menu
+  const rig = useMemo<ToolRig>(() => sessionAsset(`menu:tool:${skin}`, () => buildTool(skin)), [skin]);
   useEffect(() => {
     pop.current = 0;
-    return () => rig.dispose();
   }, [rig]);
 
-  const mound = useMemo(() => {
+  const mound = useMemo(() => sessionAsset('menu:mound', () => {
     const b = new MeshBuilder(0.9);
     b.blob(0, 0, 0, 0.62, 0.2, 0.55, '#5e3d25', 0, 0.4);
     b.blob(0.3, 0.02, 0.2, 0.28, 0.12, 0.25, '#6b4630', 0, 1.2);
     b.blob(-0.3, 0.02, -0.1, 0.25, 0.1, 0.22, '#4a2e1c', 0, 2.2);
     return { geo: b.build(), mat: new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }) };
-  }, []);
+  }), []);
 
   const camera = useThree((st) => st.camera) as THREE.PerspectiveCamera;
   useEffect(() => {

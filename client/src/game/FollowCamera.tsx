@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { sim } from './sim/simulation';
 import { camFx } from './fx';
+import { playerRenderX, playerRenderY } from './session';
 import { useGameStore } from './useGameStore';
 import { GameEvent, MAX_SPEED } from './constants';
 import { BASE_FOV, computeFraming, type Framing } from './art/framing';
@@ -68,8 +69,8 @@ export default function FollowCamera() {
 
     // --- follow + look-ahead (camera sinks a little at speed so the player rides higher on screen)
     const lookAhead = speedRatio * 1.3 * (dist / 14);
-    const targetX = p.visualX * fr.followX;
-    const targetY = p.y + dist * 0.3 - lookAhead;
+    const targetX = playerRenderX() * fr.followX;
+    const targetY = playerRenderY() + dist * 0.3 - lookAhead;
     if (!initialized.current) {
       smoothX.current = targetX;
       smoothY.current = targetY;
