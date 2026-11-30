@@ -7,7 +7,7 @@ import pg from 'pg';
 import path from 'path';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { and, asc, count, desc, eq, gt, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, lt, sql } from 'drizzle-orm';
 import { scores, replays } from '@shared/schema';
 import type { Board } from '@shared/api';
 import type { IStorage, KnownRun, RankedEntry, SubmitOutcome, VerifiedScore } from './storage';
@@ -144,6 +144,27 @@ export class PgStorage implements IStorage {
 
   getPlayerEntry(board: Board, date: string, playerId: string): Promise<RankedEntry | null> {
     return this.playerEntry(this.db, board, date, playerId);
+  }
+
+  async hasPlayer(playerId: string): Promise<boolean> {
+    // Uses scores_player_idx.
+    const rows = await this.db.select({ one: sql<number>`1` }).from(scores).where(eq(scores.playerId, playerId)).limit(1);
+    return rows.length > 0;
+  }
+
+  /**
+   * Delete daily boards dated before `dateKey` (rows and their run hashes). Not scheduled automatically:
+   * call it from a maintenance job, or run the equivalent SQL from the README.
+   */
+  async pruneDailyBoardsBefore(dateKey: string): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      const deleted = await tx
+        .delete(scores)
+        .where(and(eq(scores.board, 'daily'), sql`${scores.date} <> ''`, lt(scores.date, dateKey)))
+        .returning({ id: scores.id });
+      await tx.delete(replays).where(and(eq(replays.board, 'daily'), sql`${replays.date} <> ''`, lt(replays.date, dateKey)));
+      return deleted.length;
+    });
   }
 
   /** Test helper: delete everything. */

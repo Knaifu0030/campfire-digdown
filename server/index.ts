@@ -45,10 +45,20 @@ export { log };
     log(`serving on port ${port}`);
   });
 
+  // Stop accepting connections, let in-flight requests (e.g. a verification) finish for up to 3 s,
+  // then flush storage (MemStorage writes its file; Postgres closes the pool) and exit.
+  let shuttingDown = false;
   const shutdown = () => {
-    httpServer.close();
-    storage.close().finally(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const closed = new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    httpServer.closeIdleConnections?.();
+    const grace = new Promise<void>((resolve) => setTimeout(resolve, 3000).unref());
+    Promise.race([closed, grace])
+      .then(() => storage.close())
+      .catch((e) => console.error('[shutdown] storage close failed:', (e as Error).message))
+      .finally(() => process.exit(0));
+    setTimeout(() => process.exit(1), 10_000).unref();
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);

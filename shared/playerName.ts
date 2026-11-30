@@ -17,10 +17,36 @@ export const PLAYER_NAME_MAX = 16;
 const RAW_MAX = 64;
 
 /**
- * Substrings (after lowercasing, leetspeak folding and removing separators)
- * that make a name unacceptable. Keep it short; extend as needed.
+ * Blocklist entries (lowercase, already leet-folded spelling).
+ *   mode 'substring': unambiguous words, blocked anywhere in the name after
+ *     lowercasing, leetspeak folding and removing separators ("xXfuckXx", "f_u_c_k").
+ *   mode 'token': short/ambiguous words that occur inside innocent words
+ *     (rape: Grape, Draper, Scraper, Therapist; cunt: Scunthorpe; nazi: Ashkenazi):
+ *     blocked only as a whole token, i.e. a part of the name delimited by
+ *     space/'_'/'-' or by a digit/letter boundary ("rape", "r4pe", "rape99", "Nazi_Bob").
+ * Keep it short; extend as needed.
  */
-export const NAME_BLOCKLIST: readonly string[] = ['fuck', 'shit', 'cunt', 'nigger', 'faggot', 'whore', 'rape', 'nazi', 'hitler'];
+export interface BlockedWord {
+  word: string;
+  mode: 'substring' | 'token';
+}
+
+export const NAME_BLOCKLIST: readonly BlockedWord[] = [
+  { word: 'fuck', mode: 'substring' },
+  { word: 'shit', mode: 'substring' },
+  { word: 'nigger', mode: 'substring' },
+  { word: 'faggot', mode: 'substring' },
+  { word: 'whore', mode: 'substring' },
+  { word: 'hitler', mode: 'substring' },
+  { word: 'cunt', mode: 'token' },
+  { word: 'cunts', mode: 'token' },
+  { word: 'rape', mode: 'token' },
+  { word: 'rapes', mode: 'token' },
+  { word: 'raped', mode: 'token' },
+  { word: 'rapist', mode: 'token' },
+  { word: 'nazi', mode: 'token' },
+  { word: 'nazis', mode: 'token' },
+];
 
 const LEET: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '9': 'g', '$': 's', '@': 'a', '!': 'i' };
 
@@ -39,18 +65,40 @@ export function sanitizePlayerName(raw: unknown): string | null {
   return s.length > 0 ? s : null;
 }
 
+const SEPARATORS = /[ _-]+/;
+/** Boundaries between a run of digits and a run of non-digits. */
+const DIGIT_RUNS = /\d+|\D+/g;
+
+const leetFold = (s: string) => Array.from(s, (ch) => LEET[ch] ?? ch).join('');
+
+/** Lowercased, leet-folded, separators removed (for substring entries). */
 function foldForBlocklist(name: string): string {
-  let out = '';
-  for (const ch of name.toLowerCase()) {
-    if (ch === ' ' || ch === '_' || ch === '-') continue;
-    out += LEET[ch] ?? ch;
+  return leetFold(name.toLowerCase().split(SEPARATORS).join(''));
+}
+
+/**
+ * Candidate tokens for token entries: each separator-delimited part, leet-folded
+ * as a whole ("r4pe" -> "rape") and also split at digit/letter boundaries before
+ * folding ("rape99" -> "rape", "99").
+ */
+function blocklistTokens(name: string): Set<string> {
+  const out = new Set<string>();
+  for (const part of name.toLowerCase().split(SEPARATORS)) {
+    if (!part) continue;
+    out.add(leetFold(part));
+    for (const run of part.match(DIGIT_RUNS) ?? []) out.add(leetFold(run));
   }
   return out;
 }
 
 export function isNameBlocked(name: string): boolean {
   const folded = foldForBlocklist(name);
-  return NAME_BLOCKLIST.some((w) => folded.includes(w));
+  let tokens: Set<string> | null = null;
+  return NAME_BLOCKLIST.some(({ word, mode }) => {
+    if (mode === 'substring') return folded.includes(word);
+    tokens ??= blocklistTokens(name);
+    return tokens.has(word);
+  });
 }
 
 export type NameCheck = { ok: true; name: string } | { ok: false; reason: 'invalid' | 'blocked' };

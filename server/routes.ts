@@ -19,13 +19,18 @@ import { RULES_VERSION } from '@/game/net/rulesVersion';
 import { dailyDateKey, isDateKey } from '@/game/meta/daily';
 import type { IStorage, RankedEntry } from './storage';
 import { decodeAndCheck, simulateChecked, VerifyError } from './verify';
-import { rateLimit, TokenBucketLimiter } from './rateLimit';
+import { clientKey, InFlightLimiter, rateLimit, sendRateLimited, TokenBucketLimiter } from './rateLimit';
+import type { NewPlayerLimiter } from './newPlayers';
 
 export interface RouteDeps {
   storage: IStorage;
   now: () => Date;
   submitLimiter: TokenBucketLimiter;
   readLimiter: TokenBucketLimiter;
+  /** Concurrent verifications per client (the global cap in verify.ts protects the server, this one fairness). */
+  verifyLimiter: InFlightLimiter;
+  /** New player ids per client per window. */
+  newPlayerLimiter: NewPlayerLimiter;
 }
 
 export function sendError(res: Response, status: number, code: ApiErrorCode, message: string) {
@@ -100,6 +105,11 @@ export function registerApiRoutes(app: Express, deps: RouteDeps): void {
         : sendError(res, 400, 'invalid_name', 'name must be 1-16 letters, digits, spaces, _ or -');
     }
 
+    // One client may not occupy every global verification slot with maximum-length replays.
+    const ipKey = clientKey(req);
+    if (!deps.verifyLimiter.tryAcquire(ipKey)) return sendRateLimited(res, 1, 'another submission from you is still being verified, retry in 1s');
+    let reservedNewPlayer = false;
+    let accepted = false;
     try {
       const at = now();
       const checked = decodeAndCheck(body.replay, at);
@@ -118,8 +128,20 @@ export function registerApiRoutes(app: Express, deps: RouteDeps): void {
             entry: publicEntry(entry),
             claimMatched: claimMatches(body.claimed, known),
           };
+          accepted = true;
           return res.json(resp);
         }
+      }
+
+      // Cap on new player ids per client: ids this server already stores (a returning player, possibly on
+      // a new network) are never counted; only ids that would create a brand-new player are.
+      const limiter = deps.newPlayerLimiter;
+      if (!limiter.knows(ipKey, body.playerId) && !(await storage.hasPlayer(body.playerId))) {
+        if (!limiter.reserve(ipKey, body.playerId)) {
+          const wait = limiter.retryAfterSec(ipKey);
+          return sendRateLimited(res, wait, `too many new players from your network today (max ${limiter.maxPerWindow}); keep using your existing player`);
+        }
+        reservedNewPlayer = true;
       }
 
       const run = await simulateChecked(checked);
@@ -134,6 +156,7 @@ export function registerApiRoutes(app: Express, deps: RouteDeps): void {
         at,
       );
       if (result.outcome === 'claimed') return sendError(res, 409, 'replay_already_claimed', 'this run was already submitted by another player');
+      accepted = true;
       const claimMatched = claimMatches(body.claimed, s);
       if (claimMatched === false) {
         console.warn(`[scores] client claim differs from re-simulation: claimed=${JSON.stringify(body.claimed)} verified=${s.score}/${s.depth}`);
@@ -150,6 +173,9 @@ export function registerApiRoutes(app: Express, deps: RouteDeps): void {
     } catch (e) {
       if (e instanceof VerifyError) return sendError(res, e.status, e.code, e.message);
       throw e;
+    } finally {
+      deps.verifyLimiter.release(ipKey);
+      if (reservedNewPlayer && !accepted) deps.newPlayerLimiter.release(ipKey, body.playerId);
     }
   });
 
@@ -171,9 +197,11 @@ export function registerApiRoutes(app: Express, deps: RouteDeps): void {
     ]);
     const yesterday = dailyDateKey(new Date(now().getTime() - 86_400_000));
     const settled = board === 'daily' && date < yesterday; // no more submissions possible
+    // A response for ?player= contains that player's own entry: never cacheable by a shared cache.
+    // Public pages vary by Origin (set by the CORS middleware) so a cache cannot mix up CORS headers.
     res.setHeader(
       'Cache-Control',
-      q.player ? 'private, max-age=5' : settled ? 'public, max-age=3600' : 'public, max-age=10, stale-while-revalidate=30',
+      q.player ? 'private, no-store' : settled ? 'public, max-age=3600' : 'public, max-age=10, stale-while-revalidate=30',
     );
     const body: LeaderboardResponse = {
       board,

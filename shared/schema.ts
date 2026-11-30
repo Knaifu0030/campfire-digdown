@@ -31,6 +31,8 @@ export const scores = pgTable(
   (t) => [
     uniqueIndex('scores_board_date_player_uq').on(t.board, t.date, t.playerId),
     index('scores_board_date_rank_idx').on(t.board, t.date, t.score.desc(), t.createdAt, t.id),
+    // "Does this player exist on any board" (per-IP cap on new player ids, server/routes.ts).
+    index('scores_player_idx').on(t.playerId),
   ],
 );
 

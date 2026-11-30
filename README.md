@@ -58,6 +58,39 @@ npm run android:apk        # build:web, cap sync android, gradlew assembleDebug
 
 **Online leaderboards in the app:** inside the app the page origin is `https://localhost`, not your server, so API calls need an absolute base URL. Build with `VITE_API_BASE` set to the deployed server, for example `VITE_API_BASE=https://digdown.example.com npm run android:apk`; in CI set it as a repository variable named `VITE_API_BASE`. Code reads it through `API_BASE` from `client/src/game/native/config.ts`. Without it the game is fully playable offline; only online leaderboards are unavailable.
 
+## Deploying the server
+
+`npm run build && npm start` runs one Node process that serves the game and the leaderboard API on `PORT`. Terminate TLS in front of it (a reverse proxy or the platform's load balancer) and set `TRUST_PROXY` accordingly.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `5000` | Listen port. |
+| `DATABASE_URL` | unset | Postgres connection string. Create or update the schema with `npm run db:push` (also after upgrading: it adds the `scores_player_idx` index). Unset: in-memory leaderboard persisted to a JSON file. |
+| `LEADERBOARD_DATA_FILE` | `.data/leaderboard.json` | File for the in-memory leaderboard (`off` = memory only). Written asynchronously and flushed on SIGTERM/SIGINT. |
+| `TRUST_PROXY` | off | Number of reverse proxies in front of the server (e.g. `1`). Needed for per-client rate limits and HTTPS detection behind a proxy; leave unset when clients connect directly (otherwise `X-Forwarded-For` is spoofable). Prefer a hop count over a subnet list. The server logs one warning if forwarded headers arrive while it is unset. |
+| `CORS_ORIGINS` | none | Extra origins allowed to call `/api` cross-origin, comma-separated exact origins (`https://portal.example.com`). Always allowed: the packaged apps' fixed WebView origins `https://localhost` (Android), `capacitor://localhost` (iOS) and `http://localhost`. No credentials are ever allowed. |
+| `MAX_NEW_PLAYERS_PER_IP` | `20` | New player ids one client address (IPv4, or IPv6 /64) may introduce per 24 h. Players already on any board are never counted. |
+| `LEADERBOARD_MAX_ROWS_PER_BOARD` | `5000` | In-memory storage: rows kept per board and day (the best N). |
+| `LEADERBOARD_DAILY_RETENTION_DAYS` | `90` | In-memory storage: daily boards older than this are deleted. |
+| `FRAME_ANCESTORS` | none | Sites allowed to embed the game in an iframe (space- or comma-separated origins, `https://*.example.com` wildcards ok). Default: same origin only. |
+
+The game page is served with a strict Content-Security-Policy (`server/csp.ts`), API responses with `default-src 'none'`. Responses over HTTPS carry `Strict-Transport-Security: max-age=15552000`.
+
+**Android / iOS builds** must be built with `VITE_API_BASE` pointing at this server (see "Online leaderboards in the app" above); the server answers their CORS preflights.
+
+**What the leaderboard guarantees.** The server re-simulates every submitted replay with its own copy of the game rules and stores only the numbers it computed, so a score cannot be invented by editing a request. It does not prove a human played (a bot that plays well gets a real score), and player ids are pseudonymous random keys kept on the device, not accounts: anyone who knows a player id can submit as that player. Request logs contain paths only, never query strings or bodies.
+
+**Postgres maintenance.** Old daily boards are not pruned automatically. Run periodically (e.g. from cron), adjusting the date:
+
+```sql
+BEGIN;
+DELETE FROM scores  WHERE board = 'daily' AND date <> '' AND date < to_char(now() - interval '90 days', 'YYYY-MM-DD');
+DELETE FROM replays WHERE board = 'daily' AND date <> '' AND date < to_char(now() - interval '90 days', 'YYYY-MM-DD');
+COMMIT;
+```
+
+(`PgStorage.pruneDailyBoardsBefore(dateKey)` does the same from code.)
+
 ## Folder layout
 
 ```

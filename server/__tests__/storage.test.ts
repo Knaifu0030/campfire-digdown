@@ -88,6 +88,26 @@ function suite(label: string, make: () => Promise<IStorage & { truncateAll?: () 
       expect((await st.getLeaderboard('all-time', '', 10, 0)).entries.map((e) => e.score)).toEqual([30]);
       expect((await st.getLeaderboard('daily', '2026-11-28', 10, 0)).total).toBe(0);
     });
+
+    it('hasPlayer: any board', async () => {
+      expect(await st.hasPlayer(uuid(1))).toBe(false);
+      await st.submitScore(score({ board: 'daily', date: '2026-11-29', playerId: uuid(1), score: 10 }), t(1));
+      expect(await st.hasPlayer(uuid(1))).toBe(true);
+      expect(await st.hasPlayer(uuid(2))).toBe(false);
+    });
+
+    it('pruneDailyBoardsBefore deletes old daily boards and their run hashes only', async () => {
+      const old = score({ board: 'daily', date: '2026-08-01', playerId: uuid(1), score: 10 });
+      await st.submitScore(old, t(1));
+      await st.submitScore(score({ board: 'daily', date: '2026-11-29', playerId: uuid(1), score: 20 }), t(2));
+      await st.submitScore(score({ board: 'all-time', playerId: uuid(1), score: 30 }), t(3));
+      expect(await st.pruneDailyBoardsBefore('2026-09-01')).toBe(1);
+      expect((await st.getLeaderboard('daily', '2026-08-01', 10, 0)).total).toBe(0);
+      expect((await st.getLeaderboard('daily', '2026-11-29', 10, 0)).total).toBe(1);
+      expect((await st.getLeaderboard('all-time', '', 10, 0)).total).toBe(1);
+      expect(await st.findRunByReplayHash(old.replayHash)).toBeNull();
+      expect(await st.pruneDailyBoardsBefore('2026-09-01')).toBe(0);
+    });
   });
 }
 
@@ -122,6 +142,86 @@ describe('MemStorage persistence', () => {
     const c = new MemStorage({ file });
     expect((await c.getLeaderboard('all-time', '', 10, 0)).total).toBe(0);
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('persists asynchronously, serialised, flushed on close; replay bodies only for the top rows', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'digdown-lb-'));
+    const file = path.join(dir, 'lb.json');
+    const a = new MemStorage({ file, persistDelayMs: 60_000, replayKeepTop: 2 });
+    for (let i = 1; i <= 5; i++) await a.submitScore(score({ playerId: uuid(i), score: i * 100, replay: `REPLAY-${i}` }), t(i));
+    expect(fs.existsSync(file)).toBe(false); // debounced, nothing written synchronously
+    // Concurrent flushes never overlap and leave a complete file.
+    await Promise.all([a.persistNow(), a.persistNow(), a.close()]);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(saved.rows).toHaveLength(5);
+    const bodies = Object.fromEntries(saved.rows.map((r: { playerId: string; replay: string }) => [r.playerId, r.replay]));
+    expect(bodies[uuid(5)]).toBe('REPLAY-5');
+    expect(bodies[uuid(4)]).toBe('REPLAY-4');
+    expect(bodies[uuid(3)]).toBe('');
+    expect(bodies[uuid(1)]).toBe('');
+    expect(saved.runs).toHaveLength(5); // hashes are kept for every row
+    expect(fs.readdirSync(dir)).toEqual(['lb.json']); // no tmp file left behind
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('MemStorage retention', () => {
+  it('keeps the best N rows per board; dropped rows lose their hashes; the submitter still gets a rank', async () => {
+    const st = new MemStorage({ maxRowsPerBoard: 3 });
+    for (let i = 1; i <= 3; i++) await st.submitScore(score({ playerId: uuid(i), score: i * 100 }), t(i));
+    const low = score({ playerId: uuid(9), score: 50 });
+    const r = await st.submitScore(low, t(10));
+    expect(r).toMatchObject({ outcome: 'inserted', entry: { rank: 4, score: 50 } });
+    expect(await st.getPlayerEntry('all-time', '', uuid(9))).toBeNull();
+    expect(await st.findRunByReplayHash(low.replayHash)).toBeNull();
+
+    // A better run pushes out the current last row (uuid(1), 100).
+    await st.submitScore(score({ playerId: uuid(4), score: 400 }), t(11));
+    expect((await st.getLeaderboard('all-time', '', 10, 0)).entries.map((e) => e.score)).toEqual([400, 300, 200]);
+    expect(await st.getPlayerEntry('all-time', '', uuid(1))).toBeNull();
+    expect(await st.hasPlayer(uuid(1))).toBe(false);
+    expect(st.stats()).toMatchObject({ rows: 3, runs: 3, replayHashes: 3 });
+  });
+
+  it('bounds remembered outcome hashes per row but always keeps the best', async () => {
+    const st = new MemStorage({ maxRunsPerRow: 3 });
+    const best = score({ playerId: uuid(1), score: 1000 });
+    await st.submitScore(best, t(1));
+    for (let i = 0; i < 10; i++) await st.submitScore(score({ playerId: uuid(1), score: 10 + i }), t(2 + i));
+    expect(st.stats().runs).toBe(3);
+    expect(await st.findRunByReplayHash(best.replayHash)).toMatchObject({ score: 1000 });
+    expect(await st.submitScore({ ...best, playerId: uuid(2) }, t(30))).toEqual({ outcome: 'claimed', entry: null });
+  });
+
+  it('prunes daily boards older than the retention window on submit and on load', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'digdown-lb-'));
+    const file = path.join(dir, 'lb.json');
+    const a = new MemStorage({ file, dailyRetentionDays: 10, now: () => new Date('2026-11-30T00:00:00Z') });
+    await a.submitScore(score({ board: 'daily', date: '2026-11-25', playerId: uuid(1) }), new Date('2026-11-25T12:00:00Z'));
+    await a.submitScore(score({ board: 'daily', date: '2026-11-15', playerId: uuid(1) }), new Date('2026-11-15T12:00:00Z'));
+    // A submission on 2026-11-30 prunes boards before 2026-11-20.
+    await a.submitScore(score({ board: 'daily', date: '2026-11-30', playerId: uuid(1) }), new Date('2026-11-30T12:00:00Z'));
+    expect((await a.getLeaderboard('daily', '2026-11-15', 10, 0)).total).toBe(0);
+    expect((await a.getLeaderboard('daily', '2026-11-25', 10, 0)).total).toBe(1);
+    await a.close();
+
+    const b = new MemStorage({ file, dailyRetentionDays: 10, now: () => new Date('2026-12-07T00:00:00Z') });
+    expect((await b.getLeaderboard('daily', '2026-11-25', 10, 0)).total).toBe(0);
+    expect((await b.getLeaderboard('daily', '2026-11-30', 10, 0)).total).toBe(1);
+    expect(b.stats()).toMatchObject({ boards: 1, rows: 1, runs: 1 });
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('applies the limits to an older, larger file on load', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'digdown-lb-'));
+    const file = path.join(dir, 'lb.json');
+    const a = new MemStorage({ file });
+    for (let i = 1; i <= 6; i++) await a.submitScore(score({ playerId: uuid(i), score: i, replay: 'R'.repeat(100) }), t(i));
+    await a.close();
+    const b = new MemStorage({ file, maxRowsPerBoard: 4, replayKeepTop: 1 });
+    expect(b.stats()).toMatchObject({ rows: 4, replayBodies: 1, runs: 4 });
+    expect((await b.getLeaderboard('all-time', '', 10, 0)).entries.map((e) => e.score)).toEqual([6, 5, 4, 3]);
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });
