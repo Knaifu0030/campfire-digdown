@@ -51,6 +51,8 @@ export class Chunk {
   readonly dash = new Uint8Array(MAX_CHUNK_ROWS);
   /** Extra path cost per cell (real frame), lets patterns steer the solver. */
   readonly bias = new Float32Array(MAX_CHUNK_ROWS * LANE_COUNT);
+  /** 1 = feature cell the background hazard pass must leave alone (real frame). */
+  readonly keep = new Uint8Array(MAX_CHUNK_ROWS * LANE_COUNT);
   /** Solved safe-path lane per row (real frame). */
   readonly path = new Int8Array(MAX_CHUNK_ROWS);
   /** Scratch output of planPath (canonical frame). */
@@ -87,6 +89,14 @@ export class Chunk {
     this.cells.fill(fill, 0, this.n * LANE_COUNT);
     this.dash.fill(0, 0, this.n);
     this.bias.fill(0, 0, this.n * LANE_COUNT);
+    this.keep.fill(0, 0, this.n * LANE_COUNT);
+  }
+
+  /** Protect rows [r0, r1) x lanes [lo, hi] from the background hazard pass. */
+  protect(r0: number, r1: number, lo: number, hi: number): void {
+    for (let r = Math.max(0, r0); r < Math.min(r1, this.n); r++) {
+      for (let l = Math.max(0, lo); l <= Math.min(LAST_LANE, hi); l++) this.keep[r * LANE_COUNT + this.real(l)] = 1;
+    }
   }
 
   /** Choose the mirror so the canonical entry lane is >= 3 (patterns that use the left side). */

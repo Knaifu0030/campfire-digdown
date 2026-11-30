@@ -26,6 +26,8 @@ export interface PatternDef {
   tutorial?: boolean;
   /** Relief pattern forced after intense ones. */
   breather?: boolean;
+  /** Scale of the post-solve background hazard pass (times difficulty). */
+  grit?: number;
   /** Selection weight at chunk start (0 = not eligible). */
   weight: (c: Chunk) => number;
   build: (c: Chunk) => void;
@@ -65,6 +67,38 @@ function sprinkleAroundPlan(c: Chunk, r0: number, r1: number, p: number, t: Bloc
       if (Math.abs(l - pl) <= clearance) continue;
       if (c.get(r, l) !== B.SOFT) continue;
       if (rng.next() < p) c.set(r, l, t);
+    }
+  }
+}
+
+/**
+ * Depth-scaled background hazards, applied by the generator *after* the safe
+ * path is solved (so it never touches a path cell): rocks (cracked or lava
+ * when deep) in rows that have no hazard yet, at most 1-3 per row and never
+ * side by side, so the pattern's structure stays readable.
+ */
+export function applyGrit(c: Chunk, p: number): void {
+  if (p <= 0) return;
+  const rng = c.rng;
+  const cells = c.cells;
+  for (let r = 0; r < c.n; r++) {
+    const base = r * L;
+    let hazard = false;
+    for (let l = 0; l < L; l++) {
+      const t = cells[base + l];
+      if (t === B.HARD || t === B.CRACKED || t === B.LAVA) hazard = true;
+    }
+    if (hazard) continue;
+    const maxPerRow = 1 + Math.round(2 * c.diff);
+    let placed = 0;
+    let prev = -2;
+    for (let l = 0; l < L && placed < maxPerRow; l++) {
+      const t = cells[base + l];
+      if (l === c.path[r] || c.keep[base + l] || (t !== B.SOFT && t !== B.EMPTY) || l === prev + 1 || rng.next() >= p) continue;
+      const x = rng.next();
+      cells[base + l] = c.canLava(r) && x < 0.25 ? B.LAVA : c.canCrack(r) && x < 0.4 ? B.CRACKED : B.HARD;
+      placed++;
+      prev = l;
     }
   }
 }
@@ -140,9 +174,9 @@ const breather: PatternDef = {
   id: 'breather',
   minRow: 0,
   breather: true,
-  weight: () => 0.5,
+  weight: () => 0.3,
   build(c) {
-    const n = 3 + c.rng.int(3);
+    const n = c.diff > 0.5 ? 3 + c.rng.int(2) : 3 + c.rng.int(3);
     c.begin(n);
     c.softField(0, n, 0.25, 0.09);
     c.heat = 0;
@@ -153,19 +187,23 @@ const breather: PatternDef = {
 const filler: PatternDef = {
   id: 'filler',
   minRow: 0,
-  weight: () => 2.6,
+  weight: (c) => 2.0 + 1.5 * c.diff,
   build(c) {
     const rng = c.rng;
     const n = 6 + rng.int(7);
     c.begin(n);
     const d = c.diff;
-    const hardP = 0.07 + 0.3 * d * (0.8 + 0.4 * c.intensity);
+    const hardP = 0.07 + (0.3 * d + 0.3 * d * d) * (0.8 + 0.4 * c.intensity);
     const gemP = 0.07 + 0.03 * d;
     const emptyP = 0.13 - 0.04 * d;
+    // Path-first: plan a loose weaving line, then roll noise everywhere else.
+    const plan = c.planPath(n, 0.3);
     for (let r = 0; r < n; r++) {
       const crackP = c.canCrack(r) ? 0.04 * d : 0;
       const lavaP = c.canLava(r) ? 0.05 * lavaRamp(c.row(r)) : 0;
       noiseRow(c, r, hardP, gemP, emptyP, crackP, lavaP);
+      const t = c.get(r, plan[r]);
+      if (t === B.HARD || t === B.CRACKED || t === B.LAVA) c.set(r, plan[r], B.SOFT);
     }
     c.heat = 0.25 + 0.4 * d;
   },
@@ -174,6 +212,7 @@ const filler: PatternDef = {
 /** A weaving trail of gems through soft ground, a little hard rock off the trail. */
 const gemTrail: PatternDef = {
   id: 'gemTrail',
+  grit: 0.15,
   minRow: 0,
   weight: (c) => 1.0 - 0.4 * c.diff,
   build(c) {
@@ -206,9 +245,12 @@ const softBand: PatternDef = {
       c.set(r + 1, l, B.GEM);
       c.set(r + 1, l + 1, B.GEM);
     }
-    const nugP = 0.3 + 0.4 * c.diff;
+    const nugP = 0.3 + 0.5 * c.diff;
+    const plan = c.planPath(n, 0.2);
     for (let r = 1; r < n; r++) {
-      if (rng.next() < nugP) c.set(r, rng.int(L), B.HARD);
+      if (rng.next() >= nugP) continue;
+      const l = rng.int(L);
+      if (l !== plan[r]) c.set(r, l, B.HARD);
     }
     c.heat = 0.2;
   },
@@ -217,8 +259,9 @@ const softBand: PatternDef = {
 /** Diamond of gems around a hard core. */
 const gemDiamond: PatternDef = {
   id: 'gemDiamond',
+  grit: 0.18,
   minRow: 20,
-  weight: () => 0.6,
+  weight: (c) => 0.7 - 0.3 * c.diff,
   build(c) {
     const rng = c.rng;
     const lead = c.gap + 1;
@@ -236,6 +279,7 @@ const gemDiamond: PatternDef = {
     c.set(r0 + 3, cl + 1, B.GEM);
     c.set(r0 + 4, cl, B.GEM);
     c.set(r0 + 2, cl, B.HARD);
+    c.protect(r0 - 1, r0 + 6, cl - 3, cl + 3);
     if (c.diff > 0.35) {
       c.set(r0 + 1, cl, B.HARD);
       c.set(r0 + 3, cl, B.HARD);
@@ -251,6 +295,7 @@ const gemDiamond: PatternDef = {
 /** Vertical hard pillars with gem columns between them. */
 const pillars: PatternDef = {
   id: 'pillars',
+  grit: 0.18,
   minRow: 30,
   weight: () => 0.8,
   build(c) {
@@ -281,7 +326,7 @@ const pillars: PatternDef = {
 /** Zigzag corridor carved through hard rock, narrowing with intensity. */
 const zigzag: PatternDef = {
   id: 'zigzag',
-  minRow: 40,
+  minRow: 50,
   weight: (c) => 0.3 + 1.0 * c.diff,
   build(c) {
     const rng = c.rng;
@@ -306,6 +351,7 @@ const zigzag: PatternDef = {
 /** The shaft narrows to a one- or two-lane neck (with gems) and opens again. */
 const funnel: PatternDef = {
   id: 'funnel',
+  grit: 0.15,
   minRow: 40,
   weight: (c) => 0.4 + 0.6 * c.diff,
   build(c) {
@@ -330,6 +376,7 @@ const funnel: PatternDef = {
 /** Alternating hard rows (every other lane) whose parity flips: shift one lane per layer. */
 const checker: PatternDef = {
   id: 'checker',
+  grit: 0.27,
   minRow: 50,
   weight: (c) => 0.3 + 0.6 * c.diff,
   build(c) {
@@ -357,6 +404,7 @@ const checker: PatternDef = {
 /** Hard "teeth" jutting alternately from the left and right walls. */
 const teeth: PatternDef = {
   id: 'teeth',
+  grit: 0.27,
   minRow: 60,
   weight: (c) => 0.3 + 0.7 * c.diff,
   build(c) {
@@ -383,6 +431,7 @@ const teeth: PatternDef = {
 /** Full-width hard gates with a single opening that jumps 2-3 lanes each time. */
 const slalom: PatternDef = {
   id: 'slalom',
+  grit: 0.24,
   minRow: 60,
   weight: (c) => 0.3 + 0.8 * c.diff,
   build(c) {
@@ -441,7 +490,7 @@ const scratchGateRows: number[] = [0, 0, 0, 0, 0, 0];
 const boulders: PatternDef = {
   id: 'boulders',
   minRow: 80,
-  weight: (c) => 0.2 + 1.0 * c.diff,
+  weight: (c) => 0.2 + 1.3 * c.diff,
   build(c) {
     const rng = c.rng;
     const n = 10 + rng.int(6);
@@ -494,6 +543,7 @@ const freefall: PatternDef = {
 /** Gem vault on one side, walled in by hard rock, entered through a 1-lane door (cracked when deep). */
 const gemVault: PatternDef = {
   id: 'gemVault',
+  grit: 0.12,
   minRow: 40,
   weight: () => 0.6,
   build(c) {
@@ -515,6 +565,7 @@ const gemVault: PatternDef = {
     }
     c.fillRow(5, B.SOFT, 0, 2);
     c.fillRow(6, B.SOFT, 0, 2);
+    c.protect(0, n, 0, 3);
     c.heat = 0.3;
   },
 };
@@ -529,6 +580,7 @@ function sprinkleRight(c: Chunk, r0: number, r1: number, p: number): void {
 /** TNT cache: a TNT behind a 1-lane hard door; the blast clears the rock and grabs the hidden gems. */
 const tntCache: PatternDef = {
   id: 'tntCache',
+  grit: 0.12,
   minRow: 50,
   weight: () => 0.5,
   build(c) {
@@ -553,6 +605,7 @@ const tntCache: PatternDef = {
       c.set(2, 3, B.HARD);
       c.set(3, 3, B.HARD);
     }
+    c.protect(0, 5, 0, 3);
     c.heat = 0.25;
   },
 };
@@ -591,6 +644,7 @@ const riskSplit: PatternDef = {
 /** Powerup in a walled side alcove (cracked door when deep). */
 const powerupAlcove: PatternDef = {
   id: 'powerupAlcove',
+  grit: 0.12,
   minRow: GEN_POWERUP_MIN_ROW,
   weight: (c) =>
     c.rowsSincePowerup < GEN_POWERUP_SOFT_GAP ? 0 : 0.6 + (c.rowsSincePowerup - GEN_POWERUP_SOFT_GAP) / 15,
@@ -606,6 +660,7 @@ const powerupAlcove: PatternDef = {
     c.powerup(2, 0);
     c.set(3, 0, B.GEM);
     for (let r = 1; r <= 3; r++) c.set(r, 1, B.HARD);
+    c.protect(0, n, 0, 2);
     c.fillRow(4, B.SOFT, 0, 1);
     c.fillRow(5, B.SOFT, 0, 1);
     c.heat = 0.15;
@@ -636,10 +691,14 @@ const crackedWall: PatternDef = {
     c.fillRow(w, B.HARD);
     // Shallow: the entry lane is always cracked (no move needed). Deeper: maybe not.
     let placed = 0;
-    if (d < 0.35 || rng.next() < 0.5) {
+    if (d < 0.35 || c.firstShift > w - 1 || rng.next() < 0.5) {
       c.set(w, c.entry, B.CRACKED);
-      placed++;
+    } else {
+      // one lane over: needs a (well spaced) shift during the run-up
+      const side = c.entry === 0 ? 1 : c.entry === LAST ? -1 : rng.next() < 0.5 ? -1 : 1;
+      c.set(w, c.entry + side, B.CRACKED);
     }
+    placed++;
     for (let tries = 0; placed < cracks && tries < 40; tries++) {
       const l = rng.int(L);
       if (c.get(w, l) === B.CRACKED) continue;
@@ -654,13 +713,14 @@ const crackedWall: PatternDef = {
     }
     c.markDash(w);
     c.softField(w + 2, n, 0.15, 0.08);
-    c.heat = 0.7;
+    c.heat = 0.75;
   },
 };
 
 /** Cracked floor over a gem bed; dash through it for the bonus or take the plain side lanes. */
 const crackedFloor: PatternDef = {
   id: 'crackedFloor',
+  grit: 0.12,
   minRow: 70,
   weight: () => 0.4,
   build(c) {
@@ -681,6 +741,7 @@ const crackedFloor: PatternDef = {
     }
     c.set(f + 1, width, B.HARD);
     c.set(f + 2, width, B.HARD);
+    c.protect(f - 1, f + 4, 0, width);
     c.heat = 0.35;
   },
 };
@@ -718,6 +779,7 @@ const lavaField: PatternDef = {
 /** Lava walls with narrow soft gaps (hard posts at the edges). */
 const lavaGates: PatternDef = {
   id: 'lavaGates',
+  grit: 0.21,
   minRow: 320,
   weight: (c) => 0.4 + 0.6 * lavaRamp(c.startRow),
   build(c) {

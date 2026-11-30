@@ -3,7 +3,7 @@ import type { BlockGrid } from '../grid';
 import type { Rng } from '../rng';
 import { Chunk, isLethal, isPowerup, pickPowerup } from './chunk';
 import { difficulty, minShiftGap, MAX_SHIFT_GAP, TUTORIAL_END_ROW } from './difficulty';
-import { BREATHER, PATTERNS, TUTORIAL_SEQUENCE, type PatternDef } from './patterns';
+import { BREATHER, PATTERNS, TUTORIAL_SEQUENCE, applyGrit, type PatternDef } from './patterns';
 import { carvePath, solvePath, type PathState } from './pathSolver';
 
 const B = BlockType;
@@ -12,7 +12,7 @@ const START_LANE = Math.floor(L / 2);
 const FAR_PAST = -1000;
 
 /** Chunks with heat >= this are always followed by a breather. */
-const INTENSE_HEAT = 0.65;
+export const INTENSE_HEAT = 0.75;
 
 /**
  * Pattern/chunk based level generator. Owns all generation state; one
@@ -149,6 +149,7 @@ export class WorldGenerator {
     if (!solvePath(c, st, rng)) {
       this.carvedCells += carvePath(c, st);
     }
+    if (def.grit) applyGrit(c, def.grit * c.diff * (0.6 + 0.8 * c.diff));
 
     // Powerup bookkeeping (+ a guaranteed one on the path if long overdue).
     if (c.powerupRow >= 0) this.lastPowerupRow = c.powerupRow;
@@ -167,7 +168,7 @@ export class WorldGenerator {
       this.forceBreather = false;
     } else {
       this.stress += (c.heat * c.n) / 8;
-      const budget = 2.2 + 2.0 * c.diff;
+      const budget = 3 + 3 * c.diff;
       this.forceBreather = startRow >= TUTORIAL_END_ROW && (c.heat >= INTENSE_HEAT || this.stress >= budget);
     }
     this.lastPattern = idx;
@@ -217,7 +218,8 @@ export class WorldGenerator {
       }
 
       case GameEvent.SPEED_TUNNEL:
-        // 1.8x speed: thin out the hazards a little.
+        // 1.8x speed: thin out the hazards a little (dash walls stay intact).
+        if (dashRow) break;
         for (let l = 0; l < L; l++) {
           const t = buf[l];
           if ((t === B.HARD || t === B.LAVA) && rng.next() < 0.4) buf[l] = B.SOFT;

@@ -264,6 +264,6 @@ export const GEN_SPEED_MARGIN = 1.4;
 /** Difficulty is 1 - exp(-(row - start) / GEN_DIFFICULTY_SCALE). */
 export const GEN_DIFFICULTY_SCALE = 400;
 /** Powerup alcoves become likely after this many rows without a powerup... */
-export const GEN_POWERUP_SOFT_GAP = 50;
+export const GEN_POWERUP_SOFT_GAP = 45;
 /** ...and a powerup is forced onto the safe path after this many. */
-export const GEN_POWERUP_MAX_GAP = 110;
+export const GEN_POWERUP_MAX_GAP = 100;

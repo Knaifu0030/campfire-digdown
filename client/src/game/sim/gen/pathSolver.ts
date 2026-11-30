@@ -69,7 +69,8 @@ export function solvePath(c: Chunk, st: PathState, rng: Rng): boolean {
             else if (t === BlockType.CRACKED && dashOk && d + 1 >= D_CAP) nd = 0;
             else continue;
             const ns = shift ? 0 : Math.min(S_CAP, s + 1);
-            const cc = cur + (shift ? 1 : 0) + noise[r * LANE_COUNT + nl] + c.bias[r * LANE_COUNT + nl];
+            const cc =
+              cur + (shift ? 1 : 0) + noise[r * LANE_COUNT + nl] + c.bias[r * LANE_COUNT + nl] + (t === BlockType.GEM ? -0.3 : 0);
             const nk = nbase + idx(nl, ns, nd);
             if (cc < cost[nk]) {
               cost[nk] = cc;
