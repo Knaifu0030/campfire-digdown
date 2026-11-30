@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
-import { resetGameState } from './gameState';
+import { resetGameState } from './session';
 import { useAudio } from '../lib/stores/useAudio';
 import { useControlsStore, getKeyLabel } from './useControlsStore';
 import { useGamepadButton } from './useGamepadButton';

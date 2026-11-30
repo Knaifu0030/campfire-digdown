@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
 import { useAudio } from '../lib/stores/useAudio';
-import { resetGameState } from './gameState';
+import { resetGameState } from './session';
 import {
   useControlsStore,
   getKeyLabel,

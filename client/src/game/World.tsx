@@ -1,29 +1,17 @@
 import { useRef, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import {
-  playerState,
-  blockGrid,
-  generatedUpToRow,
-  setGeneratedUpToRow,
-  eventState,
-  getCurrentRow,
-} from './gameState';
+import { sim, getCurrentRow } from './sim/simulation';
 import { useGameStore } from './useGameStore';
 import { useAudio } from '../lib/stores/useAudio';
-import { generateRow } from './worldGen';
 import {
   LANE_COUNT,
   BLOCK_SIZE,
-  GENERATE_AHEAD,
-  REMOVE_BEHIND,
   BlockType,
   getLaneX,
   getRowY,
   getLayerColors,
   SHAFT_HALF_WIDTH,
-  ROW_SPACING,
-  GameEvent,
 } from './constants';
 
 const MAX_INSTANCES = 500;
@@ -48,82 +36,18 @@ export default function World() {
     };
   }, []);
 
-  const eventTimerRef = useRef(15 + Math.random() * 10);
-  const powerupTimerRef = useRef(0);
-
-  useFrame((state, delta) => {
+  useFrame((state) => {
     const store = useGameStore.getState();
     if (store.phase !== 'playing' || store.paused) return;
 
-    const dt = Math.min(delta, 0.05);
     const currentRow = getCurrentRow();
     const depth = currentRow;
-
-    let targetRow = currentRow + GENERATE_AHEAD;
-    while (generatedUpToRow < targetRow) {
-      setGeneratedUpToRow(generatedUpToRow + 1);
-      generateRow(generatedUpToRow, eventState.activeEvent);
-    }
-
-    const minRow = currentRow - REMOVE_BEHIND;
-    const keysToDelete: string[] = [];
-    blockGrid.forEach((_block, key) => {
-      const row = parseInt(key.split(',')[1]);
-      if (row < minRow) keysToDelete.push(key);
-    });
-    keysToDelete.forEach((k) => blockGrid.delete(k));
-
-    eventTimerRef.current -= dt;
-    if (
-      eventTimerRef.current <= 0 &&
-      eventState.activeEvent === 'none'
-    ) {
-      const events = [
-        GameEvent.GEM_RUSH, GameEvent.SPEED_TUNNEL,
-        GameEvent.LOW_GRAVITY, GameEvent.TREASURE_POCKET, GameEvent.ROCK_RAIN,
-      ];
-      const picked = events[Math.floor(Math.random() * events.length)];
-      eventState.activeEvent = picked;
-      const durations: Record<string, number> = {
-        [GameEvent.GEM_RUSH]: 5, [GameEvent.SPEED_TUNNEL]: 3,
-        [GameEvent.LOW_GRAVITY]: 5, [GameEvent.TREASURE_POCKET]: 6,
-        [GameEvent.ROCK_RAIN]: 4,
-      };
-      eventState.eventTimeLeft = durations[picked] || 4;
-      useGameStore.setState({ activeEvent: picked as GameEvent, eventTimeLeft: eventState.eventTimeLeft });
-    }
-
-    if (eventState.activeEvent !== 'none') {
-      eventState.eventTimeLeft -= dt;
-      useGameStore.setState({ eventTimeLeft: eventState.eventTimeLeft });
-      if (eventState.eventTimeLeft <= 0) {
-        eventState.activeEvent = 'none';
-        eventState.eventTimeLeft = 0;
-        eventTimerRef.current = 15 + Math.random() * 10;
-        useGameStore.setState({ activeEvent: GameEvent.NONE, eventTimeLeft: 0 });
-      }
-    }
 
     const bgMusic = useAudio.getState().backgroundMusic;
     if (bgMusic && !useAudio.getState().isMuted) {
       const depthNorm = Math.min(depth / 800, 1);
       bgMusic.volume = Math.max(0.05, 0.3 - depthNorm * 0.15);
       bgMusic.playbackRate = Math.max(0.85, 1.0 - depthNorm * 0.15);
-    }
-
-    if (store.powerupTimer > 0) {
-      powerupTimerRef.current = store.powerupTimer - dt;
-      if (powerupTimerRef.current <= 0) {
-        powerupTimerRef.current = 0;
-        useGameStore.setState({
-          shieldActive: false,
-          magnetActive: false,
-          speedBurstActive: false,
-          powerupTimer: 0,
-        });
-      } else {
-        useGameStore.setState({ powerupTimer: powerupTimerRef.current });
-      }
     }
 
     const visMin = currentRow - 5;
@@ -135,16 +59,15 @@ export default function World() {
     let gemCount = 0;
     let puCount = 0;
 
-    blockGrid.forEach((block, key) => {
-      if (block.broken) return;
-      const parts = key.split(',');
-      const lane = parseInt(parts[0]);
-      const row = parseInt(parts[1]);
-      if (row < visMin || row > visMax) return;
-
-      const x = getLaneX(lane);
+    const grid = sim.grid;
+    for (let row = visMin; row <= visMax; row++) {
+      if (!grid.hasRow(row)) continue;
       const y = getRowY(row);
       const lc = getLayerColors(row);
+      for (let lane = 0; lane < LANE_COUNT; lane++) {
+      const block = grid.get(lane, row);
+      if (!block || block.broken) continue;
+      const x = getLaneX(lane);
 
       switch (block.type) {
         case BlockType.SOFT: {
@@ -202,7 +125,8 @@ export default function World() {
           break;
         }
       }
-    });
+      }
+    }
 
     if (softRef.current) {
       softRef.current.count = softCount;
@@ -229,7 +153,7 @@ export default function World() {
         powerupRef.current.instanceColor.needsUpdate = true;
     }
 
-    const wallY = playerState.y;
+    const wallY = sim.player.y;
     const wc = getLayerColors(depth);
     if (wallLeftRef.current) {
       wallLeftRef.current.position.set(-SHAFT_HALF_WIDTH, wallY, -0.3);

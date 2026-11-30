@@ -1,7 +1,7 @@
 import { useRef, useMemo } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { playerState } from './gameState';
+import { sim } from './sim/simulation';
 import { useGameStore } from './useGameStore';
 import { getLayerColors, ROW_SPACING } from './constants';
 
@@ -19,6 +19,7 @@ export default function Lighting() {
     if (store.phase !== 'playing' && store.phase !== 'gameover') return;
 
     const dt = Math.min(delta, 0.05);
+    const playerState = sim.player;
     const depth = Math.floor(-playerState.y / ROW_SPACING);
     const lc = getLayerColors(depth);
 

@@ -1,8 +1,22 @@
-import { useRef, useMemo } from 'react';
+import { useRef, useMemo, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { particles } from './gameState';
+import {
+  particles,
+  spawnBlockParticles,
+  spawnGemSparkles,
+  spawnDeathParticles,
+} from './fx';
+import type { SimEvent } from './sim/events';
+import { addSimEventListener } from './session';
 import { useGameStore } from './useGameStore';
+import { BlockType, getLayerColors } from './constants';
+
+const POWERUP_PARTICLE_COLORS = {
+  shield: [0.2, 0.5, 1.0],
+  magnet: [0.8, 0.2, 1.0],
+  speedBurst: [0.2, 1.0, 0.3],
+} as const;
 
 const MAX_PARTICLES = 600;
 
@@ -16,6 +30,32 @@ export default function Particles() {
     scl: new THREE.Vector3(),
     col: new THREE.Color(),
   }), []);
+
+  // Spawn particles in response to simulation events.
+  useEffect(() => {
+    const onEvent = (e: SimEvent) => {
+      switch (e.type) {
+        case 'blockBroken':
+          if (e.blockType === BlockType.SOFT) {
+            spawnBlockParticles(e.lane, e.row, getLayerColors(e.row).softBlock, 10, 3);
+          }
+          break;
+        case 'shieldBroken':
+          spawnBlockParticles(e.lane, e.row, [0.3, 0.8, 1.0], 18, 5);
+          break;
+        case 'gemCollected':
+          spawnGemSparkles(e.lane, e.row);
+          break;
+        case 'powerupCollected':
+          spawnBlockParticles(e.lane, e.row, POWERUP_PARTICLE_COLORS[e.powerup], 20, 4);
+          break;
+        case 'died':
+          spawnDeathParticles(e.x, e.y);
+          break;
+      }
+    };
+    return addSimEventListener(onEvent);
+  }, []);
 
   useFrame((_state, delta) => {
     const store = useGameStore.getState();

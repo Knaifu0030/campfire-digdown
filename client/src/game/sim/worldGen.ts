@@ -1,12 +1,16 @@
-import {
-  LANE_COUNT,
-  BlockType,
-  GameEvent,
-  INITIAL_EMPTY_ROWS,
-} from './constants';
-import { setBlock } from './gameState';
+import { LANE_COUNT, BlockType, GameEvent, INITIAL_EMPTY_ROWS } from '../constants';
+import type { BlockGrid } from './grid';
+import type { Rng } from './rng';
 
-export function generateRow(row: number, activeEvent: string): void {
+// Scratch buffers (no per-row allocation).
+const cells: BlockType[] = new Array(LANE_COUNT).fill(BlockType.EMPTY);
+const hardIndices: number[] = [];
+
+/**
+ * Generate one row of the shaft into `grid`, using only `rng` for randomness.
+ * Rows above INITIAL_EMPTY_ROWS are left empty.
+ */
+export function generateRow(grid: BlockGrid, row: number, activeEvent: GameEvent, rng: Rng): void {
   if (row < INITIAL_EMPTY_ROWS) return;
 
   const depth = row;
@@ -21,66 +25,61 @@ export function generateRow(row: number, activeEvent: string): void {
   const emptyBase = isTreasure ? 0.06 : Math.max(0.1, 0.15 - depthFactor * 0.05);
   const powerupChance = isTreasure ? 0.07 : depth > 30 ? Math.min(0.012 + depthFactor * 0.008, 0.02) : 0;
 
-  const cells: BlockType[] = [];
-
   for (let lane = 0; lane < LANE_COUNT; lane++) {
-    const r = Math.random();
+    const r = rng.next();
     if (r < emptyBase) {
-      cells.push(BlockType.EMPTY);
+      cells[lane] = BlockType.EMPTY;
     } else if (r < emptyBase + hardBase) {
-      cells.push(BlockType.HARD);
+      cells[lane] = BlockType.HARD;
     } else if (r < emptyBase + hardBase + gemBase) {
-      cells.push(BlockType.GEM);
+      cells[lane] = BlockType.GEM;
     } else if (r < emptyBase + hardBase + gemBase + powerupChance) {
-      const pt = Math.random();
-      if (pt < 0.33) cells.push(BlockType.POWERUP_SHIELD);
-      else if (pt < 0.66) cells.push(BlockType.POWERUP_MAGNET);
-      else cells.push(BlockType.POWERUP_SPEED);
+      const pt = rng.next();
+      if (pt < 0.33) cells[lane] = BlockType.POWERUP_SHIELD;
+      else if (pt < 0.66) cells[lane] = BlockType.POWERUP_MAGNET;
+      else cells[lane] = BlockType.POWERUP_SPEED;
     } else {
-      cells.push(BlockType.SOFT);
+      cells[lane] = BlockType.SOFT;
     }
   }
 
+  // Guarantee at least two passable lanes.
   let passableCount = 0;
-  for (let i = 0; i < cells.length; i++) {
+  for (let i = 0; i < LANE_COUNT; i++) {
     if (cells[i] !== BlockType.HARD) passableCount++;
   }
-
   if (passableCount < 2) {
-    const hardIndices: number[] = [];
-    for (let i = 0; i < cells.length; i++) {
+    hardIndices.length = 0;
+    for (let i = 0; i < LANE_COUNT; i++) {
       if (cells[i] === BlockType.HARD) hardIndices.push(i);
     }
     const needed = 2 - passableCount;
     for (let i = 0; i < needed && hardIndices.length > 0; i++) {
-      const pick = Math.floor(Math.random() * hardIndices.length);
+      const pick = rng.int(hardIndices.length);
       cells[hardIndices[pick]] = BlockType.SOFT;
       hardIndices.splice(pick, 1);
     }
   }
 
+  // Sometimes break up long walls of hard blocks.
   let maxConsecutiveHard = 0;
   let consecutive = 0;
-  for (let i = 0; i < cells.length; i++) {
+  for (let i = 0; i < LANE_COUNT; i++) {
     if (cells[i] === BlockType.HARD) {
       consecutive++;
-      maxConsecutiveHard = Math.max(maxConsecutiveHard, consecutive);
+      if (consecutive > maxConsecutiveHard) maxConsecutiveHard = consecutive;
     } else {
       consecutive = 0;
     }
   }
   if (maxConsecutiveHard >= 4) {
-    for (let i = 0; i < cells.length; i++) {
-      if (cells[i] === BlockType.HARD && Math.random() < 0.4) {
+    for (let i = 0; i < LANE_COUNT; i++) {
+      if (cells[i] === BlockType.HARD && rng.next() < 0.4) {
         cells[i] = BlockType.SOFT;
         break;
       }
     }
   }
 
-  for (let lane = 0; lane < LANE_COUNT; lane++) {
-    if (cells[lane] !== BlockType.EMPTY) {
-      setBlock(lane, row, { type: cells[lane], broken: false });
-    }
-  }
+  grid.setRow(row, cells);
 }

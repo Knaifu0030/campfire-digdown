@@ -13,7 +13,9 @@ export default function GameHUD() {
   const shieldActive = useGameStore((s) => s.shieldActive);
   const magnetActive = useGameStore((s) => s.magnetActive);
   const speedBurstActive = useGameStore((s) => s.speedBurstActive);
-  const powerupTimer = useGameStore((s) => s.powerupTimer);
+  const shieldTimer = useGameStore((s) => s.shieldTimer);
+  const magnetTimer = useGameStore((s) => s.magnetTimer);
+  const speedBurstTimer = useGameStore((s) => s.speedBurstTimer);
   const activeEvent = useGameStore((s) => s.activeEvent);
   const eventTimeLeft = useGameStore((s) => s.eventTimeLeft);
   const dashCooldownPct = useGameStore((s) => s.dashCooldownPct);
@@ -194,21 +196,21 @@ export default function GameHUD() {
           label="SHIELD"
           icon="🛡️"
           active={shieldActive}
-          timer={shieldActive ? powerupTimer : 0}
+          timer={shieldTimer}
           color="#3388ff"
         />
         <PowerupIcon
           label="MAGNET"
           icon="🧲"
           active={magnetActive}
-          timer={magnetActive ? powerupTimer : 0}
+          timer={magnetTimer}
           color="#cc44ff"
         />
         <PowerupIcon
           label="SPEED"
           icon="⚡"
           active={speedBurstActive}
-          timer={speedBurstActive ? powerupTimer : 0}
+          timer={speedBurstTimer}
           color="#33ff66"
         />
 

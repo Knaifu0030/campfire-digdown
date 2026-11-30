@@ -23,6 +23,25 @@ export const SPRING_DAMPING = 22;
 export const SPRING_SNAP_THRESHOLD = 0.01;
 export const SPRING_SNAP_VELOCITY = 0.1;
 
+// Powerup durations (seconds). Each powerup has its own independent timer.
+export const SHIELD_DURATION = 15;
+export const MAGNET_DURATION = 8;
+export const SPEED_BURST_DURATION = 5;
+export const SPEED_BURST_MULT = 1.8;
+export const MAGNET_RANGE = 4;
+
+// Gap (empty row) speed boost
+export const GAP_BOOST_PER_ROW = 0.1;
+export const GAP_BOOST_MAX = 0.5;
+export const GAP_BOOST_DECAY = 1.8;
+
+// Death sequence length before the game-over screen (seconds)
+export const DEATH_DURATION = 0.6;
+
+// Random world events: delay between events is EVENT_INTERVAL_MIN + rng * EVENT_INTERVAL_JITTER
+export const EVENT_INTERVAL_MIN = 15;
+export const EVENT_INTERVAL_JITTER = 10;
+
 export enum BlockType {
   EMPTY = 0,
   SOFT = 1,
@@ -41,6 +60,23 @@ export enum GameEvent {
   TREASURE_POCKET = 'treasure_pocket',
   ROCK_RAIN = 'rock_rain',
 }
+
+/** Events that can be picked by the random event scheduler, with their durations (seconds). */
+export const EVENT_DURATIONS: Readonly<Record<Exclude<GameEvent, GameEvent.NONE>, number>> = {
+  [GameEvent.GEM_RUSH]: 5,
+  [GameEvent.SPEED_TUNNEL]: 3,
+  [GameEvent.LOW_GRAVITY]: 5,
+  [GameEvent.TREASURE_POCKET]: 6,
+  [GameEvent.ROCK_RAIN]: 4,
+};
+
+export const RANDOM_EVENTS: readonly GameEvent[] = [
+  GameEvent.GEM_RUSH,
+  GameEvent.SPEED_TUNNEL,
+  GameEvent.LOW_GRAVITY,
+  GameEvent.TREASURE_POCKET,
+  GameEvent.ROCK_RAIN,
+];
 
 export interface LayerColors {
   background: [number, number, number];

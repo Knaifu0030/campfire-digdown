@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
 import { GameEvent } from './constants';
 
-interface GameStore {
+export interface GameStoreState {
   phase: 'menu' | 'playing' | 'gameover';
   paused: boolean;
   menuTransition: number;
@@ -12,11 +12,15 @@ interface GameStore {
   shieldActive: boolean;
   magnetActive: boolean;
   speedBurstActive: boolean;
-  powerupTimer: number;
+  shieldTimer: number;
+  magnetTimer: number;
+  speedBurstTimer: number;
   activeEvent: GameEvent;
   eventTimeLeft: number;
   dashCooldownPct: number;
+}
 
+interface GameStore extends GameStoreState {
   startGame: () => void;
   endGame: () => void;
   restart: () => void;
@@ -36,7 +40,9 @@ export const useGameStore = create<GameStore>()(
     shieldActive: false,
     magnetActive: false,
     speedBurstActive: false,
-    powerupTimer: 0,
+    shieldTimer: 0,
+    magnetTimer: 0,
+    speedBurstTimer: 0,
     activeEvent: GameEvent.NONE,
     eventTimeLeft: 0,
     dashCooldownPct: 0,
@@ -50,7 +56,9 @@ export const useGameStore = create<GameStore>()(
         shieldActive: false,
         magnetActive: false,
         speedBurstActive: false,
-        powerupTimer: 0,
+        shieldTimer: 0,
+        magnetTimer: 0,
+        speedBurstTimer: 0,
         activeEvent: GameEvent.NONE,
         eventTimeLeft: 0,
         dashCooldownPct: 0,

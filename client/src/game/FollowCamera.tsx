@@ -1,10 +1,9 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useRef } from 'react';
-import {
-  playerState,
-  cameraShakeIntensity,
-  updateCameraShake,
-} from './gameState';
+import { useRef, useEffect } from 'react';
+import { sim } from './sim/simulation';
+import type { SimEvent } from './sim/events';
+import { addSimEventListener } from './session';
+import { cameraShake, triggerCameraShake, updateCameraShake } from './fx';
 import { useGameStore } from './useGameStore';
 import {
   CAMERA_OFFSET_Y,
@@ -12,6 +11,7 @@ import {
   CAMERA_LOOK_AHEAD,
   CAMERA_SMOOTH,
   MAX_SPEED,
+  BlockType,
 } from './constants';
 
 export default function FollowCamera() {
@@ -21,7 +21,22 @@ export default function FollowCamera() {
   const smoothY = useRef(0);
   const smoothLookY = useRef(0);
 
+  // Camera shake reacts to simulation events.
+  useEffect(() => {
+    const onEvent = (e: SimEvent) => {
+      switch (e.type) {
+        case 'dashStarted': triggerCameraShake(0.3); break;
+        case 'blockBroken': if (e.blockType === BlockType.SOFT) triggerCameraShake(0.15); break;
+        case 'shieldBroken': triggerCameraShake(0.8); break;
+        case 'powerupCollected': triggerCameraShake(0.3); break;
+        case 'died': triggerCameraShake(2.0); break;
+      }
+    };
+    return addSimEventListener(onEvent);
+  }, []);
+
   useFrame((_state, delta) => {
+    const playerState = sim.player;
     const store = useGameStore.getState();
     if (store.phase !== 'playing' && store.phase !== 'gameover') return;
 
@@ -57,8 +72,8 @@ export default function FollowCamera() {
     smoothLookY.current += (lookTargetY - smoothLookY.current) * (smoothFactor * 1.2);
     camera.lookAt(smoothX.current * 0.5, smoothLookY.current, 0);
 
-    if (cameraShakeIntensity > 0) {
-      const shakeDecay = cameraShakeIntensity * cameraShakeIntensity;
+    if (cameraShake.intensity > 0) {
+      const shakeDecay = cameraShake.intensity * cameraShake.intensity;
       camera.position.x += (Math.random() - 0.5) * shakeDecay * 0.3;
       camera.position.y += (Math.random() - 0.5) * shakeDecay * 0.2;
       updateCameraShake(dt);

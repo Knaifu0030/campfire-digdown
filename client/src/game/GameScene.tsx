@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { EffectComposer, Bloom, Vignette } from '@react-three/postprocessing';
+import SimDriver from './SimDriver';
 import Player from './Player';
 import World from './World';
 import FollowCamera from './FollowCamera';
@@ -34,6 +35,7 @@ export default function GameScene() {
 
   return (
     <Suspense fallback={null}>
+      <SimDriver />
       <FollowCamera />
       <Lighting />
       <Player />
