@@ -32,6 +32,11 @@ export type SimEvent =
   | { type: 'gapPassed'; lane: number; row: number; boost: number }
   /** The player hit a lethal block (or overheated) without protection. The death sequence starts. */
   | { type: 'died'; lane: number; row: number; x: number; y: number; cause: DeathCause }
+  /**
+   * A lethal contact at (lane,row) was cancelled by a revive upgrade: blocks around
+   * the player were cleared and a short invulnerability started. `left` = revives remaining.
+   */
+  | { type: 'revived'; lane: number; row: number; left: number }
   /** Cracked rock was smashed by a dash (or the drill). */
   | { type: 'crackedSmashed'; lane: number; row: number; by: 'dash' | 'drill' }
   /** A TNT block detonated at (lane,row). Chain reactions emit one per TNT. */

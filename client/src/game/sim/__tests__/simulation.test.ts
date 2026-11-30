@@ -662,7 +662,10 @@ describe('score and combo', () => {
     s.powerups.drill = 2;
     resetSim(1, s, { pregenerate: false });
     expect(s).toMatchObject({ score: 0, combo: 0, comboTimer: 0, bestCombo: 0 });
-    expect(s.stats).toEqual({ blocksBroken: 0, gemsCollected: 0, nearMisses: 0, crackedSmashed: 0, tntExploded: 0, powerupsCollected: 0, maxSpeed: 0 });
+    expect(s.stats).toEqual({
+      blocksBroken: 0, gemsCollected: 0, nearMisses: 0, crackedSmashed: 0, tntExploded: 0, powerupsCollected: 0, maxSpeed: 0,
+      dashesUsed: 0, lavaTouches: 0, lavaSurvived: 0, timeAlive: 0, noDashDepth: 0, revivesUsed: 0,
+    });
     expect(s.player.heat).toBe(0);
     expect(s.powerups.drill).toBe(0);
   });

@@ -34,7 +34,7 @@ describe('game store persistence', () => {
     expect(useGameStore.getState()).toMatchObject({
       phase: 'gameover', bestDepth: 100, bestScore: 700, totalGems: 17, newBestDepth: true, newBestScore: false,
     });
-    expect(JSON.parse(data.get(SAVE_KEY)!)).toEqual({ version: 2, bestDepth: 100, bestScore: 700, totalGems: 17, runs: 5 });
+    expect(JSON.parse(data.get(SAVE_KEY)!)).toMatchObject({ version: 3, bestDepth: 100, bestScore: 700, totalGems: 17, lifetimeGems: 17, runs: 5 });
   });
 
   it('a better score alone sets only newBestScore; endGame is not double counted', async () => {

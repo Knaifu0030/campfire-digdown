@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
-import { resetGameState } from './session';
+import { startRun } from './session';
 import { startMusic } from './audio';
 import MuteButton from './MuteButton';
 import { useControlsStore, getKeyLabel } from './useControlsStore';
@@ -25,7 +25,7 @@ export default function MenuScreen() {
   const handleStart = useCallback(() => {
     if (startedRef.current) return;
     startedRef.current = true;
-    resetGameState();
+    startRun({ mode: 'normal' });
 
     startMusic();
 

@@ -9,6 +9,23 @@
  * `createSim(seed)` builds an independent state object; every function takes
  * an optional state argument (defaults to the `sim` singleton) so tests can
  * run several sims side by side.
+ *
+ * Run modifiers (meta-progression upgrades) are passed at reset:
+ *   resetSim(seed, sim, { modifiers });   // or createSim(seed, { modifiers })
+ * They are copied to `state.modifiers` (identity when omitted, which is
+ * bit-identical to the unmodified game). The sim applies: powerup duration
+ * bonuses, dash cooldown reduction, combo window bonus, a head-start shield
+ * and revives. `powerupWeightMult` is only exposed for the level generator;
+ * `gemValueMult` is applied by the meta layer when banking.
+ *
+ * Revive rule: on a lethal contact (rock, cracked rock, or lava heat reaching
+ * 1) while `state.revivesLeft > 0`, the player does not die. One revive is
+ * consumed; every SOFT/HARD/CRACKED/LAVA/TNT block in the player's lane +-1
+ * from the lethal row through the next REVIVE_CLEAR_ROWS rows is removed
+ * (no points, no stats, gems and powerups are left in place, TNT does not
+ * detonate); the player gets REVIVE_INVULN seconds of invulnerability
+ * (`player.invulnTimer`: HARD/CRACKED break on contact, lava adds no heat);
+ * heat resets to 0; a `revived` event is emitted.
  */
 import {
   LANE_COUNT,
@@ -63,6 +80,9 @@ import { BlockGrid, type BlockCell } from './grid';
 import { Rng, deriveSeed, seedFromString } from './rng';
 import { generateRow } from './worldGen';
 import type { SimEvent, PowerupKind, GemSource, ScoreReason, DeathCause } from './events';
+import { IDENTITY_MODIFIERS, type RunModifiers } from './modifiers';
+
+export { IDENTITY_MODIFIERS, makeModifiers, type RunModifiers } from './modifiers';
 
 export type {
   SimEvent, SimEventType, SimEventOf, SimEventListener, PowerupKind, GemSource, ScoreReason, DeathCause,
@@ -70,6 +90,11 @@ export type {
 
 /** Fixed simulation timestep (seconds). */
 export const FIXED_DT = 1 / 120;
+
+/** Rows below the lethal row that a revive clears (lane +-1). */
+export const REVIVE_CLEAR_ROWS = 4;
+/** Seconds of invulnerability after a revive. */
+export const REVIVE_INVULN = 2.0;
 
 /** Per-step player intent. Each flag is an edge (a press), not a held state. */
 export interface SimInput {
@@ -98,6 +123,8 @@ export interface SimPlayer {
   heat: number;
   /** sim.time of the most recent lane change that actually moved the player. */
   laneChangedAt: number;
+  /** Seconds of invulnerability left (after a revive). HARD/CRACKED break on contact, lava adds no heat. */
+  invulnTimer: number;
 }
 
 /** Remaining seconds per powerup; > 0 means active. */
@@ -127,6 +154,18 @@ export interface SimStats {
   tntExploded: number;
   powerupsCollected: number;
   maxSpeed: number;
+  /** Dashes started. */
+  dashesUsed: number;
+  /** Lava contacts that added heat (including a fatal one). */
+  lavaTouches: number;
+  /** Lava contacts that added heat and were survived. */
+  lavaSurvived: number;
+  /** Seconds the player has been alive this run. */
+  timeAlive: number;
+  /** Deepest row reached before the first dash (the whole run's depth if never dashed). */
+  noDashDepth: number;
+  /** Revives consumed. */
+  revivesUsed: number;
 }
 
 export interface SimState {
@@ -158,17 +197,26 @@ export interface SimState {
   events: SimEvent[];
   /** Independent RNG streams so adding randomness in one system doesn't reshuffle another. */
   rng: { world: Rng; events: Rng };
+  /** Run modifiers in effect (copied at reset; identity by default). The level generator may read `powerupWeightMult`. */
+  modifiers: RunModifiers;
+  /** Automatic revives remaining this run. */
+  revivesLeft: number;
 }
 
 export interface SimOptions {
   /** Pre-generate the rows ahead of the start position (default true). */
   pregenerate?: boolean;
+  /** Run modifiers (default: IDENTITY_MODIFIERS). Copied, so later mutation of the argument has no effect. */
+  modifiers?: Readonly<RunModifiers>;
 }
 
 const NEVER = -1e9;
 
 function newStats(): SimStats {
-  return { blocksBroken: 0, gemsCollected: 0, nearMisses: 0, crackedSmashed: 0, tntExploded: 0, powerupsCollected: 0, maxSpeed: 0 };
+  return {
+    blocksBroken: 0, gemsCollected: 0, nearMisses: 0, crackedSmashed: 0, tntExploded: 0, powerupsCollected: 0, maxSpeed: 0,
+    dashesUsed: 0, lavaTouches: 0, lavaSurvived: 0, timeAlive: 0, noDashDepth: 0, revivesUsed: 0,
+  };
 }
 
 function normaliseSeed(seed: number | string): number {
@@ -184,6 +232,7 @@ export function createSim(seed: number | string, options?: SimOptions): SimState
     player: {
       lane: 0, y: 0, visualX: 0, xVelocity: 0, speed: BASE_SPEED, gapSpeedBoost: 0,
       dashActive: false, dashTimer: 0, dashCooldown: 0, lastCheckedRow: -1, alive: true, heat: 0, laneChangedAt: NEVER,
+      invulnTimer: 0,
     },
     powerups: { shield: 0, magnet: 0, speedBurst: 0, drill: 0 },
     worldEvent: { active: GameEvent.NONE, timeLeft: 0, pending: GameEvent.NONE, warningLeft: 0, nextEventIn: 0 },
@@ -201,6 +250,8 @@ export function createSim(seed: number | string, options?: SimOptions): SimState
     generatedUpToRow: -1,
     events: [],
     rng: { world: new Rng(deriveSeed(s, 'world')), events: new Rng(deriveSeed(s, 'events')) },
+    modifiers: { ...IDENTITY_MODIFIERS },
+    revivesLeft: 0,
   };
   resetSim(s, state, options);
   return state;
@@ -232,6 +283,10 @@ export function resetSim(seed: number | string, state: SimState = sim, options?:
   p.alive = true;
   p.heat = 0;
   p.laneChangedAt = NEVER;
+  p.invulnTimer = 0;
+
+  state.modifiers = { ...IDENTITY_MODIFIERS, ...options?.modifiers };
+  state.revivesLeft = Math.max(0, Math.floor(state.modifiers.revives));
 
   state.powerups.shield = 0;
   state.powerups.magnet = 0;
@@ -258,7 +313,32 @@ export function resetSim(seed: number | string, state: SimState = sim, options?:
   state.generatedUpToRow = -1;
   state.events.length = 0;
 
+  // Head start: begins the run with a shield (no pickup event; the HUD reads the timer).
+  if (state.modifiers.startShield) state.powerups.shield = powerupDuration(state, 'shield');
+
   if (options?.pregenerate !== false) generateAhead(state, 0);
+}
+
+/** Dash cooldown in effect for `state` (base minus the upgrade, never shorter than the dash itself). */
+export function effectiveDashCooldown(state: SimState = sim): number {
+  const r = state.modifiers.dashCooldownReduction;
+  return r === 0 ? DASH_COOLDOWN : Math.max(DASH_DURATION, DASH_COOLDOWN - r);
+}
+
+/** Combo window in effect for `state` (seconds). */
+export function effectiveComboWindow(state: SimState = sim): number {
+  return COMBO_WINDOW + state.modifiers.comboWindowBonus;
+}
+
+/** Duration a pickup of `kind` grants in `state` (base + upgrade bonus). */
+export function powerupDuration(state: SimState, kind: PowerupKind): number {
+  const m = state.modifiers;
+  switch (kind) {
+    case 'shield': return SHIELD_DURATION + m.shieldDurationBonus;
+    case 'magnet': return MAGNET_DURATION + m.magnetDurationBonus;
+    case 'speedBurst': return SPEED_BURST_DURATION + m.speedBurstDurationBonus;
+    case 'drill': return DRILL_DURATION + m.drillDurationBonus;
+  }
 }
 
 export function getCurrentRow(state: SimState = sim): number {
@@ -284,6 +364,7 @@ export function stepSim(dt: number, input: SimInput, state: SimState = sim): voi
     stepDeath(state, dt);
     return;
   }
+  state.stats.timeAlive += dt;
 
   if (!stepPlayer(state, dt, input)) return; // died this step
   stepWorld(state, dt);
@@ -334,7 +415,8 @@ function stepPlayer(state: SimState, dt: number, input: SimInput): boolean {
   if (input.dash && p.dashCooldown <= 0) {
     p.dashActive = true;
     p.dashTimer = DASH_DURATION;
-    p.dashCooldown = DASH_COOLDOWN;
+    p.dashCooldown = effectiveDashCooldown(state);
+    state.stats.dashesUsed++;
     emit(state, { type: 'dashStarted' });
   }
 
@@ -348,6 +430,7 @@ function stepPlayer(state: SimState, dt: number, input: SimInput): boolean {
   }
   p.dashCooldown = Math.max(0, p.dashCooldown - dt);
   p.heat = Math.max(0, p.heat - LAVA_HEAT_DECAY * dt);
+  if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
 
   // --- vertical movement
   p.gapSpeedBoost = Math.max(0, p.gapSpeedBoost - dt * GAP_BOOST_DECAY);
@@ -398,6 +481,7 @@ function stepPlayer(state: SimState, dt: number, input: SimInput): boolean {
     }
   }
   state.depth = currentRow;
+  if (state.stats.dashesUsed === 0) state.stats.noDashDepth = currentRow;
   return true;
 }
 
@@ -419,7 +503,7 @@ function awardScore(state: SimState, base: number, reason: ScoreReason, lane: nu
 /** Count one combo-worthy action and restart the combo window. */
 function bumpCombo(state: SimState): void {
   state.combo++;
-  state.comboTimer = COMBO_WINDOW;
+  state.comboTimer = effectiveComboWindow(state);
   if (state.combo > state.bestCombo) state.bestCombo = state.combo;
   emit(state, { type: 'comboChanged', combo: state.combo, multiplier: comboMultiplier(state.combo) });
 }
@@ -450,13 +534,6 @@ function powerupKindOf(type: BlockType): PowerupKind | null {
   }
 }
 
-const POWERUP_DURATION: Readonly<Record<PowerupKind, number>> = {
-  shield: SHIELD_DURATION,
-  magnet: MAGNET_DURATION,
-  speedBurst: SPEED_BURST_DURATION,
-  drill: DRILL_DURATION,
-};
-
 function markBroken(state: SimState, cell: BlockCell, lane: number, row: number): void {
   cell.broken = true;
   state.stats.blocksBroken++;
@@ -476,7 +553,7 @@ function collectGemAt(state: SimState, lane: number, row: number, source: GemSou
 
 function collectPowerupCell(state: SimState, cell: BlockCell, lane: number, row: number, kind: PowerupKind): void {
   markBroken(state, cell, lane, row);
-  const duration = POWERUP_DURATION[kind];
+  const duration = powerupDuration(state, kind);
   state.powerups[kind] = duration;
   state.stats.powerupsCollected++;
   emit(state, { type: 'powerupCollected', lane, row, powerup: kind, duration });
@@ -531,6 +608,45 @@ function explodeTnt(state: SimState, startLane: number, startRow: number): void 
   tntQueue.length = 0;
 }
 
+/**
+ * A lethal contact at (lane,row). Revives if one is left (returns true: the
+ * player lives on), otherwise starts the death sequence (returns false).
+ */
+function lethal(state: SimState, lane: number, row: number, cause: DeathCause): boolean {
+  if (state.revivesLeft > 0) {
+    revive(state, lane, row);
+    return true;
+  }
+  return kill(state, lane, row, cause);
+}
+
+function revive(state: SimState, lane: number, row: number): void {
+  const p = state.player;
+  state.revivesLeft--;
+  state.stats.revivesUsed++;
+  for (let r = row; r <= row + REVIVE_CLEAR_ROWS; r++) {
+    for (let l = lane - 1; l <= lane + 1; l++) {
+      const c = state.grid.get(l, r);
+      if (!c || c.broken) continue;
+      switch (c.type) {
+        case BlockType.SOFT:
+        case BlockType.HARD:
+        case BlockType.CRACKED:
+        case BlockType.LAVA:
+        case BlockType.TNT:
+          c.broken = true;
+          emit(state, { type: 'blockBroken', lane: l, row: r, blockType: c.type });
+          break;
+        default:
+          break; // gems / powerups stay collectable
+      }
+    }
+  }
+  p.invulnTimer = REVIVE_INVULN;
+  p.heat = 0;
+  emit(state, { type: 'revived', lane, row, left: state.revivesLeft });
+}
+
 function kill(state: SimState, lane: number, row: number, cause: DeathCause): false {
   const p = state.player;
   p.alive = false;
@@ -567,6 +683,7 @@ function resolveCell(state: SimState, lane: number, row: number): boolean {
   }
 
   const drill = state.powerups.drill > 0;
+  const invuln = p.invulnTimer > 0;
 
   switch (cell.type) {
     case BlockType.SOFT:
@@ -575,14 +692,14 @@ function resolveCell(state: SimState, lane: number, row: number): boolean {
       break;
 
     case BlockType.HARD:
-      if (drill) {
+      if (drill || invuln) {
         markBroken(state, cell, lane, row);
       } else if (state.powerups.shield > 0) {
         state.powerups.shield = 0;
         markBroken(state, cell, lane, row);
         emit(state, { type: 'shieldBroken', lane, row });
-      } else {
-        return kill(state, lane, row, 'rock');
+      } else if (!lethal(state, lane, row, 'rock')) {
+        return false;
       }
       break;
 
@@ -593,12 +710,14 @@ function resolveCell(state: SimState, lane: number, row: number): boolean {
         emit(state, { type: 'crackedSmashed', lane, row, by: p.dashActive ? 'dash' : 'drill' });
         awardScore(state, SCORE_CRACKED, 'cracked', lane, row);
         bumpCombo(state);
+      } else if (invuln) {
+        markBroken(state, cell, lane, row);
       } else if (state.powerups.shield > 0) {
         state.powerups.shield = 0;
         markBroken(state, cell, lane, row);
         emit(state, { type: 'shieldBroken', lane, row });
-      } else {
-        return kill(state, lane, row, 'cracked');
+      } else if (!lethal(state, lane, row, 'cracked')) {
+        return false;
       }
       break;
 
@@ -609,12 +728,15 @@ function resolveCell(state: SimState, lane: number, row: number): boolean {
 
     case BlockType.LAVA:
       markBroken(state, cell, lane, row);
-      if (!p.dashActive && !drill) {
+      if (!p.dashActive && !drill && !invuln) {
         p.heat += LAVA_HEAT_PER_TOUCH;
+        state.stats.lavaTouches++;
         emit(state, { type: 'lavaTouched', lane, row, heat: Math.min(1, p.heat) });
         if (p.heat >= 1) {
           p.heat = 1;
-          return kill(state, lane, row, 'lava');
+          if (!lethal(state, lane, row, 'lava')) return false;
+        } else {
+          state.stats.lavaSurvived++;
         }
       }
       break;

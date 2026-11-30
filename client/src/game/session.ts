@@ -2,6 +2,18 @@
  * Glue between the pure simulation (./sim) and the rendering/UI layer:
  * fixed-timestep driving, event dispatch to view listeners, and syncing the
  * UI-facing fields into the zustand store.
+ *
+ * Run lifecycle
+ *   startRun({ mode: 'normal' | 'daily', seed? })  (or startRun('daily'))
+ *       normal: random seed (or `seed`) + upgrade modifiers from the save
+ *       daily:  today's UTC daily seed + identity modifiers
+ *       Resets the sim/fx/driver and records mode/seed in the store (beginRun).
+ *       The phase still switches to 'playing' via store.startGame() (menu transition).
+ *   finishRun()  the single end-of-run path (SimDriver calls it on game over): snapshots the sim
+ *       into a RunResult and hands it to store.finishRun (banking, bests, missions, unlocks,
+ *       lifetime stats, one save write, lastRunSummary). Safe to call twice.
+ *   currentRunResult()  live RunResult of the run in progress (for in-run mission progress).
+ *   resetGameState(seed?)  legacy: startRun({ mode: 'normal', seed }).
  */
 import {
   sim,
@@ -13,10 +25,13 @@ import {
   type SimEvent,
   type SimEventListener,
 } from './sim/simulation';
+import { effectiveComboWindow, effectiveDashCooldown } from './sim/simulation';
 import { randomSeed } from './sim/rng';
 import { resetFx } from './fx';
 import { useGameStore, type GameStoreState } from './useGameStore';
-import { DASH_COOLDOWN, COMBO_WINDOW } from './constants';
+import { loadSave } from './save';
+import { planRun, type RunConfig, type RunSummary } from './meta/progression';
+import { runResultFromSim, type RunMode, type RunResult } from './meta/runResult';
 
 /** Max frame time fed into the accumulator (same 0.05s clamp the game always used). */
 const MAX_FRAME_DELTA = 0.05;
@@ -44,14 +59,47 @@ const driver = {
   pending: { moveLeft: false, moveRight: false, dash: false } as SimInput,
 };
 
-/** Start a fresh run (new random seed unless one is given). */
-export function resetGameState(seed: number | string = randomSeed()) {
-  resetSim(seed);
+export interface StartRunOptions {
+  mode: RunMode;
+  /** Normal mode only: force a seed (default: random). Ignored for daily runs. */
+  seed?: number | string;
+  /** Clock used for the daily date (default: now). */
+  now?: Date;
+}
+
+/** Start a fresh run: compute seed + modifiers, reset the sim, record the mode in the store. */
+export function startRun(opts: StartRunOptions | RunMode = 'normal'): RunConfig {
+  const o: StartRunOptions = typeof opts === 'string' ? { mode: opts } : opts;
+  const config = planRun(loadSave(), o.mode, o.now ?? new Date(), randomSeed());
+  if (o.mode !== 'daily' && o.seed !== undefined) {
+    resetSim(o.seed, sim, { modifiers: config.modifiers });
+    config.seed = sim.seed;
+  } else {
+    resetSim(config.seed, sim, { modifiers: config.modifiers });
+  }
   resetFx();
   driver.accumulator = 0;
   driver.pending.moveLeft = false;
   driver.pending.moveRight = false;
   driver.pending.dash = false;
+  useGameStore.getState().beginRun(config);
+  return config;
+}
+
+/** Legacy entry point: a normal run (new random seed unless one is given). */
+export function resetGameState(seed?: number | string) {
+  startRun({ mode: 'normal', seed });
+}
+
+/** Snapshot of the run in progress (or just finished) as a RunResult. */
+export function currentRunResult(): RunResult {
+  const st = useGameStore.getState();
+  return runResultFromSim(sim, st.runMode, st.runDailyDate ?? undefined);
+}
+
+/** End the run: bank + persist via the store. Returns null if it was already finished. */
+export function finishRun(): RunSummary | null {
+  return useGameStore.getState().finishRun(currentRunResult());
 }
 
 /**
@@ -97,7 +145,7 @@ export function syncStoreFromSim() {
   set('score', sim.score);
   set('combo', sim.combo);
   set('multiplier', comboMultiplier(sim.combo));
-  set('comboTimerPct', sim.combo > 0 ? q50(sim.comboTimer / COMBO_WINDOW) : 0);
+  set('comboTimerPct', sim.combo > 0 ? q50(sim.comboTimer / effectiveComboWindow(sim)) : 0);
   set('heat', q50(sim.player.heat));
   set('bestCombo', sim.bestCombo);
 
@@ -115,12 +163,14 @@ export function syncStoreFromSim() {
   set('eventTimeLeft', q10(sim.worldEvent.timeLeft));
   set('pendingEvent', sim.worldEvent.pending);
   set('warningLeft', q10(sim.worldEvent.warningLeft));
-  set('dashCooldownPct', q50(sim.player.dashCooldown / DASH_COOLDOWN));
+  set('dashCooldownPct', q50(sim.player.dashCooldown / effectiveDashCooldown(sim)));
+  set('revivesLeft', sim.revivesLeft);
+  set('invulnerable', sim.player.invulnTimer > 0);
 
   if (patch) useGameStore.setState(patch);
 }
 
 // Dev-only debugging hook (stripped from production builds): drive the sim from the console / Playwright.
 if (import.meta.env.DEV && typeof window !== 'undefined') {
-  (window as unknown as { __dig: unknown }).__dig = { sim, resetGameState, useGameStore };
+  (window as unknown as { __dig: unknown }).__dig = { sim, resetGameState, startRun, finishRun, currentRunResult, useGameStore };
 }
