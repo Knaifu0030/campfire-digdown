@@ -2,600 +2,341 @@ import { useRef, useState, useEffect } from 'react';
 import { useGameStore } from './useGameStore';
 import { addSimEventListener } from './session';
 import type { ScoreReason } from './sim/events';
-import { useAudioSettings, toggleMuted } from './audio';
 import { GameEvent } from './constants';
 import { useControlsStore, getKeyLabel } from './useControlsStore';
+import { BIOMES, OBJECT, UI } from './art/palette';
+import Icon, { type IconName } from './ui/icons';
+import { IconButton, Num, UIStyles, fmt } from './ui/kit';
+import DashRing from './ui/DashRing';
+import { useTouchControlsActive } from './ui/useTouchMode';
 
-const FONT = "'Pirata One', 'Inter', sans-serif";
+/**
+ * In-run HUD. Layout rule: everything lives in the two side columns (score/gems/combo/heat on the left,
+ * depth/pause/powerups/status/events on the right) plus a small dash indicator at the bottom centre, so the
+ * shaft's centre column (player + incoming blocks) stays clear from 360x640 to 1920x1080.
+ * Numbers are <Num> (Inter, tabular); icons + text always accompany colour.
+ */
+
+const HUD_CSS = `
+.hud{pointer-events:none;color:${UI.ink}}
+.hud-col{position:absolute;top:max(10px,env(safe-area-inset-top));display:flex;flex-direction:column;gap:8px;max-width:112px}
+.hud-left{left:max(10px,env(safe-area-inset-left));align-items:flex-start}
+.hud-right{right:max(10px,env(safe-area-inset-right));align-items:flex-end}
+.hud-card{background:rgba(10,7,4,.58);border:1px solid rgba(255,214,150,.22);border-radius:12px;padding:5px 10px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.hud-score{font-size:clamp(24px,2.4vw + 14px,46px);font-weight:800;line-height:1;color:#fff3d0}
+.hud-depth{font-size:clamp(26px,2.4vw + 14px,48px);font-weight:800;line-height:1;color:#fff}
+.hud-biome{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:${UI.inkDim}}
+.hud-biome,.hud-lab{font-family:'Pirata One','Inter',sans-serif}
+.hud-lab{font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:${UI.inkDim};line-height:1.1}
+.hud-row{display:flex;align-items:center;gap:6px}
+.hud-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 8px;min-height:28px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.3);font-size:13px;font-weight:700}
+.hud-chip .hud-t{display:none;font-family:'Pirata One','Inter',sans-serif;font-weight:400;letter-spacing:.1em;text-transform:uppercase}
+.hud-tray{display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.hud-pu{display:flex;align-items:center;gap:6px;padding:2px 8px 2px 2px;border-radius:999px;background:rgba(10,7,4,.62);border:1px solid rgba(255,214,150,.22)}
+.hud-pu .hud-t{display:none;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.1em;text-transform:uppercase;font-size:13px}
+.hud-pu--low{animation:hud-blink .5s steps(2) infinite}
+.hud-banner{max-width:136px;padding:6px 10px;border-radius:12px;background:rgba(10,7,4,.7);border:1.5px solid var(--c);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;flex-direction:column;gap:2px}
+.hud-banner--warn{background:rgba(70,10,6,.78);animation:hud-warn .6s ease-in-out infinite}
+.hud-banner-t{display:flex;align-items:center;gap:6px;font-family:'Pirata One','Inter',sans-serif;letter-spacing:.08em;text-transform:uppercase;font-size:15px;line-height:1.1;color:var(--c)}
+.hud-bottom{position:absolute;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
+.hud-pop{position:relative;width:100%;height:84px}
+.hud-pop-i{position:absolute;left:0;bottom:0;white-space:nowrap;display:flex;align-items:center;gap:4px;font-size:18px;font-weight:800;animation:hud-float 900ms ease-out forwards;text-shadow:0 1px 3px rgba(0,0,0,.95),0 0 10px rgba(0,0,0,.7)}
+@media (min-width:480px){.hud-col{max-width:190px}.hud-banner{max-width:190px}.hud-pop-i{font-size:22px}}
+@media (min-width:760px){
+ .hud-col{top:max(18px,env(safe-area-inset-top));gap:10px;max-width:260px}
+ .hud-left{left:max(20px,env(safe-area-inset-left))}.hud-right{right:max(20px,env(safe-area-inset-right))}
+ .hud-banner{max-width:260px}.hud-banner-t{font-size:19px}
+ .hud-chip .hud-t,.hud-pu .hud-t{display:inline}
+ .hud-card{padding:7px 14px}.hud-chip{font-size:15px}
+}
+@keyframes hud-pop{0%{transform:scale(1.45)}100%{transform:scale(1)}}
+@keyframes hud-float{0%{opacity:0;transform:translateY(8px)}15%{opacity:1}100%{opacity:0;transform:translateY(-62px)}}
+@keyframes hud-blink{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes hud-warn{0%,100%{filter:brightness(1)}50%{filter:brightness(1.5)}}
+@keyframes hud-edge{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes hud-heat{0%,100%{box-shadow:0 0 0 rgba(255,60,30,0)}50%{box-shadow:0 0 16px rgba(255,60,30,.8)}}
+html[data-rm="1"] .hud *,html[data-rm="1"] .hud-edge{animation:none!important}
+@media (prefers-reduced-motion: reduce){.hud *,.hud-edge{animation:none!important}}
+`;
+
+const EVENT_INFO: Record<Exclude<GameEvent, GameEvent.NONE>, { label: string; icon: IconName; color: string }> = {
+  [GameEvent.GEM_RUSH]: { label: 'Gem rush', icon: 'gem', color: '#ffd700' },
+  [GameEvent.SPEED_TUNNEL]: { label: 'Speed tunnel', icon: 'bolt', color: '#5cff7a' },
+  [GameEvent.LOW_GRAVITY]: { label: 'Low gravity', icon: 'up', color: '#88bbff' },
+  [GameEvent.TREASURE_POCKET]: { label: 'Treasure pocket', icon: 'chest', color: '#ffaa33' },
+  [GameEvent.ROCK_RAIN]: { label: 'Rock rain', icon: 'rock', color: '#ff7a66' },
+};
+
+function biomeName(depth: number): string {
+  let name = BIOMES[0].name;
+  for (const b of BIOMES) if (depth >= b.startDepth) name = b.name;
+  return name;
+}
 
 export default function GameHUD() {
   const depth = useGameStore((s) => s.depth);
-  const isMuted = useAudioSettings((s) => s.muted);
   const gems = useGameStore((s) => s.gems);
-  const shieldActive = useGameStore((s) => s.shieldActive);
-  const magnetActive = useGameStore((s) => s.magnetActive);
-  const speedBurstActive = useGameStore((s) => s.speedBurstActive);
-  const shieldTimer = useGameStore((s) => s.shieldTimer);
-  const magnetTimer = useGameStore((s) => s.magnetTimer);
-  const speedBurstTimer = useGameStore((s) => s.speedBurstTimer);
-  const activeEvent = useGameStore((s) => s.activeEvent);
-  const eventTimeLeft = useGameStore((s) => s.eventTimeLeft);
-  const dashCooldownPct = useGameStore((s) => s.dashCooldownPct);
   const score = useGameStore((s) => s.score);
+  const activeEvent = useGameStore((s) => s.activeEvent);
+  const pendingEvent = useGameStore((s) => s.pendingEvent);
+  const touch = useTouchControlsActive();
+
+  return (
+    <div className="dd-root hud" aria-live="off">
+      <UIStyles />
+      <style>{HUD_CSS}</style>
+      <FlashOverlay />
+      <EdgeAlerts />
+
+      <div className="hud-col hud-left">
+        <div className="hud-card" aria-label={`Score ${Math.floor(score)}`}>
+          <div className="hud-lab">Score</div>
+          <Num className="hud-score dd-ts" style={{ display: 'block', fontWeight: 800 }}>{fmt(score)}</Num>
+        </div>
+        <div className="hud-chip" style={{ color: UI.gold, borderColor: 'rgba(255,210,62,.5)' }} aria-label={`Gems ${gems}`}>
+          <Icon name="gem" size={16} /><Num style={{ fontSize: 16 }}>{fmt(gems)}</Num><span className="hud-t">Gems</span>
+        </div>
+        <Combo />
+        <Heat />
+        <ScorePopups />
+      </div>
+
+      <div className="hud-col hud-right">
+        <div className="hud-row" style={{ alignItems: 'flex-start', gap: 8 }}>
+          <div className="hud-card" style={{ textAlign: 'right' }} aria-label={`Depth ${Math.floor(depth)} metres, ${biomeName(depth)}`}>
+            <div className="hud-biome dd-ts" style={{ whiteSpace: 'nowrap' }}>{biomeName(depth)}</div>
+            <Num className="hud-depth dd-ts" style={{ display: 'block', fontWeight: 800 }}>{fmt(depth)}<span style={{ fontSize: '.55em', marginLeft: 2, opacity: .8 }}>m</span></Num>
+          </div>
+          <div style={{ pointerEvents: 'auto' }}>
+            <IconButton small variant="ghost" icon="pause" label="Pause (Esc)" tabIndex={-1} onClick={() => useGameStore.getState().togglePause()} />
+          </div>
+        </div>
+        <RunChips />
+        <PowerupTray />
+        <EventBanner pending={pendingEvent} active={activeEvent} />
+      </div>
+
+      {!touch && <DashIndicator />}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+function Combo() {
   const combo = useGameStore((s) => s.combo);
   const multiplier = useGameStore((s) => s.multiplier);
-  const comboTimerPct = useGameStore((s) => s.comboTimerPct);
-  const heat = useGameStore((s) => s.heat);
-  const drillActive = useGameStore((s) => s.drillActive);
-  const drillTimer = useGameStore((s) => s.drillTimer);
-  const pendingEvent = useGameStore((s) => s.pendingEvent);
-  const warningLeft = useGameStore((s) => s.warningLeft);
-
-  const getLayerName = (d: number): string => {
-    if (d < 100) return 'SURFACE SOIL';
-    if (d < 300) return 'ROCK CAVERNS';
-    if (d < 600) return 'MAGMA ZONE';
-    return 'CRYSTAL ABYSS';
-  };
-
-  const getEventLabel = (e: GameEvent): string => {
-    switch (e) {
-      case GameEvent.GEM_RUSH: return 'GEM RUSH';
-      case GameEvent.SPEED_TUNNEL: return 'SPEED TUNNEL';
-      case GameEvent.LOW_GRAVITY: return 'LOW GRAVITY';
-      case GameEvent.TREASURE_POCKET: return 'TREASURE POCKET';
-      case GameEvent.ROCK_RAIN: return 'ROCK RAIN';
-      default: return '';
-    }
-  };
-
-  const getEventColor = (e: GameEvent): string => {
-    switch (e) {
-      case GameEvent.GEM_RUSH: return '#ffd700';
-      case GameEvent.SPEED_TUNNEL: return '#33ff66';
-      case GameEvent.LOW_GRAVITY: return '#88bbff';
-      case GameEvent.TREASURE_POCKET: return '#ffaa33';
-      case GameEvent.ROCK_RAIN: return '#ff5544';
-      default: return '#fff';
-    }
-  };
-
+  const pct = useGameStore((s) => s.comboTimerPct);
+  if (combo <= 0) return null;
+  // The multiplier grows from x1 to x5: scale the text with it so a big streak is unmissable.
+  const size = 20 + Math.min(4, Math.max(0, multiplier - 1)) * 6;
+  const hot = multiplier >= 3;
+  const low = pct < 0.3;
+  const color = hot ? '#ff7a4a' : UI.ember;
   return (
-    <div style={{
-      position: 'absolute',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      pointerEvents: 'none',
-      fontFamily: FONT,
-    }}>
-      <div style={{
-        position: 'absolute',
-        top: 20,
-        right: 24,
-        textAlign: 'right',
-      }}>
-        <div style={{
-          fontSize: 12,
-          color: 'rgba(255,255,255,0.4)',
-          letterSpacing: 3,
-          textTransform: 'uppercase',
-          marginBottom: 4,
-          transition: 'color 0.5s ease',
-        }}>
-          {getLayerName(depth)}
-        </div>
-        <div style={{
-          fontSize: 52,
-          fontWeight: 800,
-          color: '#fff',
-          textShadow: '0 2px 20px rgba(0,0,0,0.6), 0 0 40px rgba(0,0,0,0.3)',
-          lineHeight: 1,
-        }}>
-          {depth}m
-        </div>
+    <div className="hud-card" style={{ minWidth: 96, borderColor: low ? 'rgba(255,100,70,.8)' : hot ? 'rgba(255,138,60,.7)' : undefined, boxShadow: hot ? '0 0 18px rgba(255,138,60,.35)' : undefined }}
+      role="img" aria-label={`Combo ${combo}, multiplier ${multiplier.toFixed(1)}${low ? ', running out' : ''}`}>
+      <div className="hud-row" style={{ alignItems: 'baseline', gap: 8 }}>
+        <span key={combo} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color, animation: 'hud-pop .22s ease-out', transformOrigin: 'left center' }}>
+          {hot && <Icon name="flame" size={Math.round(size * 0.8)} />}
+          <Num className="dd-ts" style={{ fontSize: size, fontWeight: 800, lineHeight: 1 }}>x{multiplier.toFixed(1)}</Num>
+        </span>
+        <span className="hud-lab" style={{ whiteSpace: 'nowrap' }}>Combo <Num style={{ fontSize: 12, color: UI.ink }}>{combo}</Num></span>
       </div>
-
-      <div style={{
-        position: 'absolute',
-        top: 24,
-        left: 24,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-      }}>
-        <button
-          onClick={() => useGameStore.getState().togglePause()}
-          style={{
-            pointerEvents: 'auto',
-            cursor: 'pointer',
-            background: 'rgba(0,0,0,0.45)',
-            border: '1px solid rgba(255,255,255,0.15)',
-            borderRadius: 12,
-            padding: '8px 12px',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'rgba(255,255,255,0.7)',
-            fontSize: 18,
-            fontFamily: FONT,
-            letterSpacing: 2,
-            transition: 'background 0.2s, border-color 0.2s',
-          }}
-          onPointerEnter={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = 'rgba(0,0,0,0.65)';
-            (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(255,255,255,0.3)';
-          }}
-          onPointerLeave={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = 'rgba(0,0,0,0.45)';
-            (e.currentTarget as HTMLButtonElement).style.borderColor = 'rgba(255,255,255,0.15)';
-          }}
-        >
-          ☰
-        </button>
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          background: 'rgba(0,0,0,0.45)',
-          borderRadius: 12,
-          padding: '8px 16px',
-          backdropFilter: 'blur(8px)',
-          border: '1px solid rgba(255,215,0,0.1)',
-        }}>
-          <span style={{ fontSize: 18 }}>💎</span>
-          <span style={{
-            fontSize: 22,
-            fontWeight: 700,
-            color: '#ffd700',
-            textShadow: '0 0 10px rgba(255,200,0,0.2)',
-            minWidth: 28,
-          }}>
-            {gems}
-          </span>
-        </div>
-        <button
-          onClick={toggleMuted}
-          style={{
-            background: 'rgba(0,0,0,0.45)',
-            border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: 10,
-            width: 38,
-            height: 38,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            fontSize: 16,
-            pointerEvents: 'auto',
-            backdropFilter: 'blur(8px)',
-            transition: 'background 0.2s',
-          }}
-        >
-          {isMuted ? '🔇' : '🔊'}
-        </button>
+      <div style={{ marginTop: 5, height: 6, borderRadius: 3, background: 'rgba(255,255,255,.14)', overflow: 'hidden' }}>
+        <div style={{ width: `${pct * 100}%`, height: '100%', borderRadius: 3, background: low ? 'linear-gradient(90deg,#ff4433,#ff7744)' : 'linear-gradient(90deg,#ff9a2e,#ffd36a)' }} />
       </div>
-
-      <FlashOverlay />
-      <RunStatus />
-      <ScorePopups />
-
-      <div style={{
-        position: 'absolute',
-        top: 76,
-        left: 24,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 8,
-        alignItems: 'flex-start',
-      }}>
-        <div style={{
-          background: 'rgba(0,0,0,0.45)',
-          borderRadius: 12,
-          padding: '6px 16px 8px',
-          backdropFilter: 'blur(8px)',
-          border: '1px solid rgba(255,215,0,0.12)',
-        }}>
-          <div style={{ fontSize: 10, letterSpacing: 3, color: 'rgba(255,255,255,0.4)', lineHeight: 1.2 }}>SCORE</div>
-          <div style={{
-            fontSize: 34,
-            fontWeight: 800,
-            color: '#fff3d0',
-            lineHeight: 1,
-            fontVariantNumeric: 'tabular-nums',
-            textShadow: '0 0 18px rgba(255,200,80,0.35), 0 2px 10px rgba(0,0,0,0.6)',
-          }}>
-            {score.toLocaleString()}
-          </div>
-        </div>
-
-        {combo > 0 && (
-          <div style={{
-            background: 'rgba(0,0,0,0.45)',
-            borderRadius: 12,
-            padding: '6px 14px 8px',
-            backdropFilter: 'blur(8px)',
-            border: '1px solid rgba(255,150,50,0.3)',
-            minWidth: 128,
-          }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-              <div
-                key={combo}
-                style={{
-                  fontSize: 26,
-                  fontWeight: 800,
-                  color: multiplier >= 3 ? '#ff6a3c' : '#ffa53c',
-                  textShadow: '0 0 14px rgba(255,140,40,0.5)',
-                  lineHeight: 1,
-                  animation: 'comboPop 0.28s cubic-bezier(0.2, 1.6, 0.4, 1)',
-                  transformOrigin: 'left center',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
-                x{multiplier.toFixed(1)}
-              </div>
-              <div style={{ fontSize: 11, letterSpacing: 2, color: 'rgba(255,255,255,0.45)' }}>
-                COMBO {combo}
-              </div>
-            </div>
-            <div style={{
-              marginTop: 5,
-              height: 4,
-              background: 'rgba(255,255,255,0.1)',
-              borderRadius: 2,
-              overflow: 'hidden',
-            }}>
-              <div style={{
-                width: `${comboTimerPct * 100}%`,
-                height: '100%',
-                background: comboTimerPct < 0.3
-                  ? 'linear-gradient(90deg, #ff4433, #ff7744)'
-                  : 'linear-gradient(90deg, #ffa53c, #ffd36a)',
-                borderRadius: 2,
-              }} />
-            </div>
-          </div>
-        )}
-
-        {heat > 0 && (
-        <div style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          background: 'rgba(0,0,0,0.45)',
-          borderRadius: 10,
-          padding: '6px 12px',
-          backdropFilter: 'blur(6px)',
-          border: `1px solid ${heat > 0.7 ? 'rgba(255,60,30,0.7)' : 'rgba(255,120,40,0.3)'}`,
-          animation: heat > 0.7 ? 'heatAlarm 0.5s ease-in-out infinite' : undefined,
-        }}>
-          <span style={{ fontSize: 15 }}>🔥</span>
-          <div style={{ width: 120, height: 7, background: 'rgba(255,255,255,0.1)', borderRadius: 4, overflow: 'hidden' }}>
-            <div style={{
-              width: `${Math.min(1, heat) * 100}%`,
-              height: '100%',
-              background: 'linear-gradient(90deg, #ffb028, #ff5a1f 60%, #e01818)',
-              borderRadius: 4,
-              boxShadow: '0 0 8px rgba(255,90,30,0.6)',
-            }} />
-          </div>
-          <span style={{ fontSize: 10, letterSpacing: 2, color: heat > 0.7 ? '#ff6a4c' : 'rgba(255,170,100,0.8)' }}>HEAT</span>
-        </div>
-      )}
-      </div>
-
-      <div style={{
-        position: 'absolute',
-        bottom: 24,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        display: 'flex',
-        gap: 10,
-        alignItems: 'center',
-        background: 'rgba(0,0,0,0.35)',
-        borderRadius: 14,
-        padding: '8px 18px',
-        backdropFilter: 'blur(6px)',
-        border: '1px solid rgba(255,255,255,0.06)',
-      }}>
-        <PowerupIcon
-          label="SHIELD"
-          icon="🛡️"
-          active={shieldActive}
-          timer={shieldTimer}
-          color="#3388ff"
-        />
-        <PowerupIcon
-          label="MAGNET"
-          icon="🧲"
-          active={magnetActive}
-          timer={magnetTimer}
-          color="#cc44ff"
-        />
-        <PowerupIcon
-          label="DRILL"
-          icon="⛏️"
-          active={drillActive}
-          timer={drillTimer}
-          color="#ff9a1f"
-        />
-        <PowerupIcon
-          label="SPEED"
-          icon="⚡"
-          active={speedBurstActive}
-          timer={speedBurstTimer}
-          color="#33ff66"
-        />
-
-        <div style={{
-          width: 1,
-          height: 28,
-          background: 'rgba(255,255,255,0.08)',
-          margin: '0 8px',
-        }} />
-
-        <div style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 4,
-        }}>
-          <div style={{
-            width: 56,
-            height: 5,
-            background: 'rgba(255,255,255,0.1)',
-            borderRadius: 3,
-            overflow: 'hidden',
-          }}>
-            <div style={{
-              width: `${(1 - dashCooldownPct) * 100}%`,
-              height: '100%',
-              background: dashCooldownPct > 0
-                ? 'linear-gradient(90deg, rgba(255,255,255,0.15), rgba(255,255,255,0.25))'
-                : 'linear-gradient(90deg, #33ccff, #66ddff)',
-              borderRadius: 3,
-              transition: dashCooldownPct === 0 ? 'background 0.3s' : 'none',
-              boxShadow: dashCooldownPct === 0 ? '0 0 8px rgba(51,204,255,0.4)' : 'none',
-            }} />
-          </div>
-          <span style={{
-            fontSize: 9,
-            color: dashCooldownPct > 0 ? 'rgba(255,255,255,0.25)' : 'rgba(100,200,255,0.7)',
-            letterSpacing: 2,
-            transition: 'color 0.3s',
-          }}>
-            DASH
-          </span>
-        </div>
-      </div>
-
-      {pendingEvent !== GameEvent.NONE && (
-        <div
-          key={pendingEvent}
-          style={{
-            position: 'absolute',
-            top: 244,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            maxWidth: 'calc(100vw - 32px)',
-            background: 'linear-gradient(135deg, rgba(120,15,10,0.7), rgba(40,5,5,0.7))',
-            border: `1.5px solid ${getEventColor(pendingEvent)}`,
-            borderRadius: 12,
-            padding: '10px 26px',
-            backdropFilter: 'blur(10px)',
-            textAlign: 'center',
-            whiteSpace: 'nowrap',
-            animation: 'eventSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1), warnPulse 0.5s ease-in-out infinite',
-            boxShadow: `0 0 28px ${getEventColor(pendingEvent)}55`,
-          }}
-        >
-          <div style={{ fontSize: 11, letterSpacing: 4, color: '#ffb0a0' }}>WARNING</div>
-          <div style={{
-            fontSize: 24,
-            fontWeight: 800,
-            color: getEventColor(pendingEvent),
-            letterSpacing: 3,
-            textShadow: `0 0 18px ${getEventColor(pendingEvent)}66`,
-          }}>
-            {getEventLabel(pendingEvent)} INCOMING
-          </div>
-          <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariantNumeric: 'tabular-nums' }}>
-            {warningLeft.toFixed(1)}s
-          </div>
-        </div>
-      )}
-
-      {activeEvent !== GameEvent.NONE && (
-        <div style={{
-          position: 'absolute',
-          top: 244,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          background: `linear-gradient(135deg, ${getEventColor(activeEvent)}15, ${getEventColor(activeEvent)}08)`,
-          border: `1px solid ${getEventColor(activeEvent)}40`,
-          borderRadius: 10,
-          padding: '8px 24px',
-          backdropFilter: 'blur(10px)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          animation: 'eventSlideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
-        }}>
-          <span style={{
-            fontSize: 15,
-            fontWeight: 700,
-            color: getEventColor(activeEvent),
-            letterSpacing: 2,
-            textShadow: `0 0 15px ${getEventColor(activeEvent)}44`,
-          }}>
-            {getEventLabel(activeEvent)}
-          </span>
-          <span style={{
-            fontSize: 13,
-            color: 'rgba(255,255,255,0.5)',
-            fontVariantNumeric: 'tabular-nums',
-          }}>
-            {Math.ceil(eventTimeLeft)}s
-          </span>
-        </div>
-      )}
-
-      <style>{`
-        @keyframes comboPop {
-          0% { transform: scale(1.6); }
-          100% { transform: scale(1); }
-        }
-        @keyframes warnPulse {
-          0%, 100% { filter: brightness(1); }
-          50% { filter: brightness(1.5); }
-        }
-        @keyframes heatAlarm {
-          0%, 100% { box-shadow: 0 0 0 rgba(255,60,30,0); }
-          50% { box-shadow: 0 0 16px rgba(255,60,30,0.7); }
-        }
-        @keyframes scoreFloat {
-          0% { opacity: 0; transform: translate(-50%, 10px) scale(0.7); }
-          15% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
-          100% { opacity: 0; transform: translate(-50%, -70px) scale(1); }
-        }
-        @keyframes eventSlideIn {
-          from { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.9); }
-          to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-        }
-      `}</style>
+      {low && <div className="hud-lab" style={{ marginTop: 3, color: '#ff9a86' }}>Running out</div>}
     </div>
   );
 }
 
-function PowerupIcon({
-  label,
-  icon,
-  active,
-  timer,
-  color,
-}: {
-  label: string;
-  icon: string;
-  active: boolean;
-  timer: number;
-  color: string;
-}) {
+function Heat() {
+  const heat = useGameStore((s) => s.heat);
+  if (heat <= 0) return null;
+  const hot = heat > 0.7;
   return (
-    <div style={{
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      opacity: active ? 1 : 0.25,
-      transition: 'opacity 0.3s, transform 0.3s',
-      transform: active ? 'scale(1.1)' : 'scale(1)',
-    }}>
-      <div style={{
-        width: 38,
-        height: 38,
-        borderRadius: 10,
-        background: active ? `${color}20` : 'rgba(255,255,255,0.04)',
-        border: `1.5px solid ${active ? `${color}80` : 'rgba(255,255,255,0.08)'}`,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontSize: 17,
-        boxShadow: active ? `0 0 16px ${color}33, inset 0 0 8px ${color}11` : 'none',
-        transition: 'all 0.3s',
-      }}>
-        {icon}
+    <div className="hud-card" role="img" aria-label={`Heat ${Math.round(heat * 100)} percent${hot ? ', overheating' : ''}`}
+      style={{ borderColor: hot ? 'rgba(255,60,30,.85)' : 'rgba(255,120,40,.4)', animation: hot ? 'hud-heat .5s ease-in-out infinite' : undefined }}>
+      <div className="hud-row" style={{ gap: 6 }}>
+        <Icon name="flame" size={16} style={{ color: hot ? '#ff6a4c' : '#ffb028' }} />
+        <span className="hud-lab" style={{ color: hot ? '#ff9a86' : UI.inkDim }}>{hot ? 'Overheat' : 'Heat'}</span>
+        <Num style={{ fontSize: 12, marginLeft: 'auto' }}>{Math.round(Math.min(1, heat) * 100)}%</Num>
       </div>
-      {active && timer > 0 && (
-        <span style={{
-          fontSize: 9,
-          color,
-          fontWeight: 600,
-          marginTop: 3,
-          textShadow: `0 0 6px ${color}44`,
-        }}>
-          {Math.ceil(timer)}s
+      <div style={{ marginTop: 4, width: 96, maxWidth: '100%', height: 7, background: 'rgba(255,255,255,.14)', borderRadius: 4, overflow: 'hidden' }}>
+        <div style={{ width: `${Math.min(1, heat) * 100}%`, height: '100%', background: 'linear-gradient(90deg,#ffb028,#ff5a1f 60%,#e01818)' }} />
+      </div>
+    </div>
+  );
+}
+
+function RunChips() {
+  const runMode = useGameStore((s) => s.runMode);
+  const revivesLeft = useGameStore((s) => s.revivesLeft);
+  const invulnerable = useGameStore((s) => s.invulnerable);
+  if (runMode !== 'daily' && revivesLeft <= 0 && !invulnerable) return null;
+  return (
+    <div className="hud-tray">
+      {runMode === 'daily' && <span className="hud-chip" style={{ color: UI.cool, borderColor: 'rgba(127,216,255,.5)' }}><Icon name="calendar" size={15} /><span className="hud-t">Daily</span><span className="dd-sr">Daily challenge</span></span>}
+      {revivesLeft > 0 && (
+        <span className="hud-chip" style={{ color: '#ff8a9a', borderColor: 'rgba(255,122,138,.5)' }} aria-label={`${revivesLeft} revive left`}>
+          <Icon name="revive" size={16} /><Num style={{ fontSize: 13 }}>x{revivesLeft}</Num><span className="hud-t">Revive</span>
         </span>
       )}
+      {invulnerable && <span className="hud-chip" style={{ color: '#ffe9a8', borderColor: 'rgba(255,233,168,.55)' }}><Icon name="shield" size={15} /><span className="hud-t">Invulnerable</span><span className="dd-sr">Invulnerable</span></span>}
     </div>
   );
 }
 
-const POPUP_COLORS: Record<ScoreReason, string> = {
-  soft: '#d9b27c',
-  gem: '#ffd700',
-  cracked: '#8fd0ff',
-  tnt: '#ff7a3c',
-  powerup: '#9affb0',
-  nearMiss: '#ffffff',
-};
-const MAX_POPUPS = 8;
-const POPUP_LIFETIME_MS = 900;
+/* ------------------------------------------------------------------ */
 
-interface Popup {
-  id: number;
-  text: string;
-  color: string;
-  dx: number;
+function RadialChip({ icon, color, label, timer }: { icon: IconName; color: string; label: string; timer: number }) {
+  const max = useRef(0);
+  if (timer > max.current) max.current = timer;
+  const frac = max.current > 0 ? Math.min(1, timer / max.current) : 0;
+  const size = 40;
+  const r = 17;
+  const c = 2 * Math.PI * r;
+  const low = timer <= 3 && max.current > 3;
+  const secs = timer >= 100 ? '99+' : String(Math.ceil(timer));
+  return (
+    <div className={`hud-pu ${low ? 'hud-pu--low' : ''}`} role="img" aria-label={`${label} ${Math.ceil(timer)} seconds left`}>
+      <div style={{ position: 'relative', width: size, height: size, display: 'grid', placeItems: 'center', color }}>
+        <svg width={size} height={size} style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }} aria-hidden="true">
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,.16)" strokeWidth={4} />
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={4} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} />
+        </svg>
+        <Icon name={icon} size={18} />
+      </div>
+      <span className="hud-t" style={{ color }}>{label}</span>
+      <Num style={{ fontSize: 14, minWidth: 20, textAlign: 'right' }} className="dd-ts">{secs}s</Num>
+    </div>
+  );
 }
 
-/** Floating "+25" style score awards near the screen centre. Capped at MAX_POPUPS. */
+/** Only ACTIVE powerups are shown, each with a radial countdown ring. */
+function PowerupTray() {
+  const shield = useGameStore((s) => s.shieldTimer);
+  const magnet = useGameStore((s) => s.magnetTimer);
+  const drill = useGameStore((s) => s.drillTimer);
+  const speed = useGameStore((s) => s.speedBurstTimer);
+  const shieldOn = useGameStore((s) => s.shieldActive);
+  const magnetOn = useGameStore((s) => s.magnetActive);
+  const drillOn = useGameStore((s) => s.drillActive);
+  const speedOn = useGameStore((s) => s.speedBurstActive);
+  if (!shieldOn && !magnetOn && !drillOn && !speedOn) return null;
+  return (
+    <div className="hud-tray">
+      {shieldOn && <RadialChip icon="shield" color={OBJECT.shield} label="Shield" timer={shield} />}
+      {magnetOn && <RadialChip icon="magnet" color={OBJECT.magnet} label="Magnet" timer={magnet} />}
+      {drillOn && <RadialChip icon="drill" color={OBJECT.drill} label="Drill" timer={drill} />}
+      {speedOn && <RadialChip icon="bolt" color={OBJECT.speed} label="Speed" timer={speed} />}
+    </div>
+  );
+}
+
+function EventBanner({ pending, active }: { pending: GameEvent; active: GameEvent }) {
+  const warningLeft = useGameStore((s) => s.warningLeft);
+  const timeLeft = useGameStore((s) => s.eventTimeLeft);
+  const total = useRef(0);
+  useEffect(() => addSimEventListener((e) => { if (e.type === 'eventStarted') total.current = e.duration; }), []);
+  if (timeLeft > total.current) total.current = timeLeft;
+  return (
+    <div className="hud-tray">
+      {pending !== GameEvent.NONE && (() => {
+        const i = EVENT_INFO[pending];
+        return (
+          <div key={pending} className="hud-banner hud-banner--warn" style={{ ['--c' as string]: i.color }} role="status">
+            <div className="hud-lab" style={{ color: '#ffb0a0', display: 'flex', alignItems: 'center', gap: 5 }}><Icon name="warning" size={13} />Warning</div>
+            <div className="hud-banner-t"><Icon name={i.icon} size={17} />{i.label}</div>
+            <div className="hud-lab" style={{ color: UI.ink }}>Incoming <Num style={{ fontSize: 13 }}>{warningLeft.toFixed(1)}s</Num></div>
+          </div>
+        );
+      })()}
+      {active !== GameEvent.NONE && (() => {
+        const i = EVENT_INFO[active];
+        const frac = total.current > 0 ? Math.min(1, timeLeft / total.current) : 0;
+        return (
+          <div key={active} className="hud-banner" style={{ ['--c' as string]: i.color }}>
+            <div className="hud-banner-t"><Icon name={i.icon} size={17} />{i.label}</div>
+            <div className="hud-row" style={{ gap: 6 }}>
+              <div style={{ flex: 1, height: 5, borderRadius: 3, background: 'rgba(255,255,255,.16)', overflow: 'hidden' }}>
+                <div style={{ width: `${frac * 100}%`, height: '100%', background: i.color }} />
+              </div>
+              <Num style={{ fontSize: 13 }}>{Math.ceil(timeLeft)}s</Num>
+            </div>
+          </div>
+        );
+      })()}
+    </div>
+  );
+}
+
+function DashIndicator() {
+  const pct = useGameStore((s) => s.dashCooldownPct);
+  const bindings = useControlsStore((s) => s.bindings);
+  const key = bindings.find((b) => b.action === 'dash')?.keys[0];
+  return (
+    <div className="hud-bottom">
+      <DashRing ready={1 - pct} size={46} stroke={4} />
+      <span className="hud-lab dd-ts" style={{ fontSize: 11, color: pct > 0 ? UI.inkDim : UI.cool }}>{pct > 0 ? 'Recharging' : `Dash${key ? ` · ${getKeyLabel(key)}` : ''}`}</span>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+const POPUP: Record<ScoreReason, { color: string; icon?: IconName; label?: string }> = {
+  soft: { color: '#d9b27c' },
+  gem: { color: '#ffd700', icon: 'gem' },
+  cracked: { color: '#8fd0ff', icon: 'rock' },
+  tnt: { color: '#ff9a5c', icon: 'flame' },
+  powerup: { color: '#9affb0', icon: 'bolt' },
+  nearMiss: { color: '#ffffff', label: 'Near miss' },
+};
+const MAX_POPUPS = 4;
+const POPUP_MS = 900;
+interface Popup { id: number; points: number; reason: ScoreReason }
+
+/** Floating "+25" awards stacked under the score column (never over the shaft). */
 function ScorePopups() {
   const [popups, setPopups] = useState<Popup[]>([]);
   const nextId = useRef(0);
-
   useEffect(() => {
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const off = addSimEventListener((e) => {
       if (e.type !== 'scoreAwarded' || e.reason === 'soft') return;
       const id = nextId.current++;
-      const text = e.reason === 'nearMiss' ? `NEAR MISS +${e.points}` : `+${e.points}`;
-      const popup: Popup = { id, text, color: POPUP_COLORS[e.reason], dx: ((id % 5) - 2) * 26 };
-      setPopups((cur) => [...(cur.length >= MAX_POPUPS ? cur.slice(1) : cur), popup]);
-      const t = setTimeout(() => {
-        timers.delete(t);
-        setPopups((cur) => cur.filter((p) => p.id !== id));
-      }, POPUP_LIFETIME_MS);
+      setPopups((cur) => [...(cur.length >= MAX_POPUPS ? cur.slice(1) : cur), { id, points: e.points, reason: e.reason }]);
+      const t = setTimeout(() => { timers.delete(t); setPopups((cur) => cur.filter((p) => p.id !== id)); }, POPUP_MS);
       timers.add(t);
     });
-    return () => {
-      off();
-      timers.forEach(clearTimeout);
-    };
+    return () => { off(); timers.forEach(clearTimeout); };
   }, []);
-
   return (
-    <div style={{ position: 'absolute', left: '50%', top: '38%', width: 0, height: 0 }}>
-      {popups.map((p) => (
-        <div
-          key={p.id}
-          style={{
-            position: 'absolute',
-            left: p.dx,
-            top: 0,
-            transform: 'translate(-50%, 0)',
-            whiteSpace: 'nowrap',
-            fontSize: 24,
-            fontWeight: 800,
-            color: p.color,
-            textShadow: '0 2px 10px rgba(0,0,0,0.8), 0 0 14px ' + p.color + '66',
-            animation: `scoreFloat ${POPUP_LIFETIME_MS}ms ease-out forwards`,
-          }}
-        >
-          {p.text}
-        </div>
-      ))}
+    <div className="hud-pop" aria-hidden="true">
+      {popups.map((p) => {
+        const d = POPUP[p.reason];
+        return (
+          <div key={p.id} className="hud-pop-i" style={{ color: d.color, marginLeft: (p.id % 3) * 10 }}>
+            {d.icon && <Icon name={d.icon} size={16} />}
+            {d.label && <span style={{ fontFamily: "'Pirata One','Inter',sans-serif", fontWeight: 400, fontSize: '.8em', letterSpacing: '.08em', textTransform: 'uppercase' }}>{d.label}</span>}
+            <Num style={{ fontWeight: 800 }}>+{p.points}</Num>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-/** Brief full-screen colour flashes for lava contact and TNT blasts (Web Animations, no React state). */
+/** Full-screen colour flashes for lava contact and TNT blasts (Web Animations, no React state). Skipped under reduced motion. */
 function FlashOverlay() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     return addSimEventListener((e) => {
       const el = ref.current;
       if (!el || typeof el.animate !== 'function') return;
+      if (document.documentElement.dataset.rm === '1') return;
       if (e.type === 'lavaTouched') {
         el.style.background = 'radial-gradient(ellipse at center, rgba(255,90,20,0.15) 30%, rgba(255,60,10,0.6) 100%)';
         el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
@@ -608,39 +349,19 @@ function FlashOverlay() {
   return <div ref={ref} style={{ position: 'absolute', inset: 0, opacity: 0, pointerEvents: 'none' }} />;
 }
 
-/** Daily tag, revive indicator and the post-revive invulnerability flash. */
-function RunStatus() {
-  const runMode = useGameStore((s) => s.runMode);
-  const revivesLeft = useGameStore((s) => s.revivesLeft);
+/** Screen-edge glows (outer edges only): invulnerability, incoming event warning, overheating. */
+function EdgeAlerts() {
   const invulnerable = useGameStore((s) => s.invulnerable);
-  const chip: React.CSSProperties = {
-    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '4px 12px', borderRadius: 999,
-    background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)', fontSize: 15, letterSpacing: 2, textTransform: 'uppercase',
-  };
+  const pending = useGameStore((s) => s.pendingEvent) !== GameEvent.NONE;
+  const heat = useGameStore((s) => s.heat);
+  const glow = (shadow: string, anim: string) => (
+    <div className="hud-edge" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', boxShadow: shadow, animation: anim }} />
+  );
   return (
     <>
-      <style>{`@keyframes dd-hud-invuln{0%,100%{opacity:.25}50%{opacity:.85}}@media (prefers-reduced-motion: reduce){.dd-hud-invuln{animation:none!important;opacity:.6!important}}`}</style>
-      {invulnerable && (
-        <div className="dd-hud-invuln" style={{
-          position: 'absolute', inset: 0, pointerEvents: 'none',
-          boxShadow: 'inset 0 0 90px 12px rgba(255,235,160,0.55)', animation: 'dd-hud-invuln 0.5s ease-in-out infinite',
-        }} />
-      )}
-      <div style={{ position: 'absolute', top: 96, right: 24, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-        {runMode === 'daily' && (
-          <span style={{ ...chip, color: '#7fd8ff', border: '1px solid rgba(127,216,255,0.45)' }}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h16v14H4V6Zm0 5h16M8 3v5m8-5v5" /></svg>
-            Daily
-          </span>
-        )}
-        {revivesLeft > 0 && (
-          <span style={{ ...chip, color: '#ff7a8a', border: '1px solid rgba(255,122,138,0.45)' }} aria-label={`${revivesLeft} revive left`}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20S4 14.5 4 9a4.200 4.200 0 0 1 8-1.800A4.200 4.200 0 0 1 20 9c0 5.500-8 11-8 11Z" /></svg>
-            Revive{revivesLeft > 1 ? ` x${revivesLeft}` : ''}
-          </span>
-        )}
-        {invulnerable && <span style={{ ...chip, color: '#ffe9a8', border: '1px solid rgba(255,233,168,0.5)' }}>Invulnerable</span>}
-      </div>
+      {invulnerable && glow('inset 0 0 70px 10px rgba(255,235,160,.5)', 'hud-edge .5s ease-in-out infinite')}
+      {pending && glow('inset 0 0 50px 4px rgba(255,74,42,.45)', 'hud-edge .6s ease-in-out infinite')}
+      {heat > 0.7 && glow('inset 0 0 60px 8px rgba(255,90,20,.4)', 'hud-edge .7s ease-in-out infinite')}
     </>
   );
 }

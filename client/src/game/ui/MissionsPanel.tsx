@@ -3,7 +3,7 @@ import { useGameStore } from '../useGameStore';
 import { describeMission, missionProgress, type MissionState } from '../meta';
 import { UI } from '../art/palette';
 import Icon from './icons';
-import { GemAmount, Panel, ProgressBar, ScreenFrame, fmt } from './kit';
+import { GemAmount, Num, Panel, ProgressBar, ScreenFrame, fmt } from './kit';
 import { useFocusNav } from './useFocusNav';
 
 export function MissionRow({ m, compact }: { m: MissionState; compact?: boolean }) {
@@ -15,7 +15,7 @@ export function MissionRow({ m, compact }: { m: MissionState; compact?: boolean 
         <span style={{ fontSize: compact ? 13 : 15, flex: 'none' }}><GemAmount value={m.reward} size={compact ? 14 : 16} prefix="+" /></span>
       </div>
       <ProgressBar fraction={p.fraction} done={p.done} />
-      <div className="dd-dim" style={{ fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.min(p.current, p.target))} / {fmt(p.target)}</div>
+      <Num className="dd-dim" style={{ fontSize: 12, fontWeight: 600 }}>{fmt(Math.min(p.current, p.target))} / {fmt(p.target)}</Num>
     </div>
   );
 }
@@ -40,14 +40,14 @@ export default function MissionsScreen({ onBack }: { onBack: () => void }) {
           {meta.missions.map((m, i) => (
             <Panel key={m.id} className="dd-in" style={{ padding: 18, animationDelay: `${i * 60}ms` }}>
               <div className="dd-label" style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Icon name="target" size={14} style={{ color: UI.ember }} /> Mission {i + 1} · Tier {m.tier + 1}
+                <Icon name="target" size={14} style={{ color: UI.ember }} /> Mission <Num>{i + 1}</Num> · Tier <Num>{m.tier + 1}</Num>
               </div>
               <MissionRow m={m} />
             </Panel>
           ))}
           <div className="dd-dim" style={{ fontSize: 13, textAlign: 'center', lineHeight: 1.5 }}>
             Missions are checked when a run ends. Completed missions pay gems and are replaced by a new one.
-            <br />Completed so far: <b style={{ color: UI.ink }}>{fmt(meta.missionsCompleted)}</b>
+            <br />Completed so far: <Num style={{ color: UI.ink }}>{fmt(meta.missionsCompleted)}</Num>
           </div>
         </div>
       </ScreenFrame>

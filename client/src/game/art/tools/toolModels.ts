@@ -106,17 +106,17 @@ function buildShovel(): ToolRig {
   shaft(b, 0.64, -0.08, 0.055, WOOD);
   dGrip(b, 0.70, '#8a5a2b', '#3a2a22');
   // steel socket / collar
-  b.cyl(0, -0.1, 0, 0.058, 0.082, 0.1, 7, '#8d97a4', '#aeb7c2');
-  b.cyl(0, -0.17, 0, 0.082, 0.06, 0.06, 7, '#c3ccd6', '#9aa4b0');
+  b.cyl(0, -0.1, 0, 0.058, 0.082, 0.1, 7, '#6c7684', '#8590a0');
+  b.cyl(0, -0.17, 0, 0.082, 0.06, 0.06, 7, '#8a96a5', '#6f7a89');
   b.cyl(0, 0.0, 0, 0.056, 0.056, 0.035, 7, '#4a4f58', '#5a606a');
   const b2 = new MeshBuilder();
   const outline: [number, number][] = [
     [-0.065, -0.185], [-0.17, -0.26], [-0.265, -0.38], [-0.26, -0.52], [-0.19, -0.64], [-0.09, -0.73], [0, -0.79],
     [0.09, -0.73], [0.19, -0.64], [0.26, -0.52], [0.265, -0.38], [0.17, -0.26], [0.065, -0.185],
   ];
-  b2.plate(outline, 0, 0.05, 0.5, '#9aa4b1', '#cdd6e0', '#6f7986', 1.08);
+  b2.plate(outline, 0, 0.05, 0.5, '#74808f', '#9ba7b5', '#515c6a', 1.08);
   // central ridge highlight + rivets
-  b2.box(0, -0.43, 0.052, 0.045, 0.34, 0.022, '#d9e1ea');
+  b2.box(0, -0.43, 0.052, 0.045, 0.34, 0.022, '#aab6c4');
   b2.box(-0.135, -0.3, 0.05, 0.035, 0.035, 0.03, '#59616d');
   b2.box(0.135, -0.3, 0.05, 0.035, 0.035, 0.03, '#59616d');
   b2.box(0, -0.235, 0.05, 0.05, 0.04, 0.03, '#59616d');
@@ -135,8 +135,8 @@ function buildPickaxe(): ToolRig {
   b.cyl(0, 0.52, 0, 0.056, 0.056, 0.03, 6, '#3a2a22'); // leather wrap bands
   b.cyl(0, 0.44, 0, 0.056, 0.056, 0.03, 6, '#3a2a22');
   // metal ferrule + spike at the very tip
-  b.cyl(0, -0.54, 0, 0.056, 0.05, 0.08, 6, '#8d97a4', '#aeb7c2');
-  b.cone(0, -0.58, TOOL_TIP_Y, 0, 0.05, 6, '#c3ccd6', '#8d97a4');
+  b.cyl(0, -0.54, 0, 0.056, 0.05, 0.08, 6, '#6c7684', '#8590a0');
+  b.cone(0, -0.58, TOOL_TIP_Y, 0, 0.05, 6, '#98a4b2', '#6c7684');
   // curved head: lofted arc with pointed ends (tips curve downward)
   const rings: V3[][] = [];
   const N = 11;
@@ -158,7 +158,7 @@ function buildPickaxe(): ToolRig {
   }
   b.loft(rings, (s, band) => {
     const mid = Math.abs(band - (N - 2) / 2) < 1.6;
-    return s % 2 ? (mid ? '#8a929e' : '#aab3bf') : mid ? '#c0c8d2' : '#d6dde6';
+    return s % 2 ? (mid ? '#5f6977' : '#7a8594') : mid ? '#8e99a8' : '#a3aebb';
   });
   // eye band where the handle passes through the head
   b.box(0, -0.2, 0, 0.13, 0.15, 0.13, '#2e3138');
@@ -192,7 +192,7 @@ function buildDrill(): ToolRig {
   body.box(0.24, 0.42, 0, 0.1, 0.05, 0.06, K);
   body.box(0.295, 0.36, 0, 0.05, 0.16, 0.06, '#e8431f');
   // chuck
-  body.cyl(0, 0.14, 0, 0.13, 0.1, 0.12, 8, '#8d97a4', '#aeb7c2');
+  body.cyl(0, 0.14, 0, 0.13, 0.1, 0.12, 8, '#6c7684', '#8590a0');
   body.cyl(0, 0.065, 0, 0.1, 0.1, 0.03, 8, '#4a4f58', '#6a717c');
   r.add(r.group, body, std({ metalness: 0.2 }));
 
@@ -217,7 +217,7 @@ function buildDrill(): ToolRig {
     }
     rings.push(ring);
   }
-  bit.loft(rings, (s, band) => (s % 2 ? '#8794a3' : band % 2 ? '#f2f6fb' : '#d3dbe4'), '#8d97a4', null);
+  bit.loft(rings, (s, band) => (s % 2 ? '#6b7888' : band % 2 ? '#b3bfcc' : '#97a4b3'), '#8d97a4', null);
   r.add(spin, bit, std({ metalness: 0.4, roughness: 0.4 }));
   return r.finish('drill', spin);
 }

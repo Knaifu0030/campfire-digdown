@@ -10,6 +10,8 @@ import { BlockType, DEATH_DURATION } from './constants';
 import { buildTool } from './art/tools/toolModels';
 import { ShieldBubble, DrillAura, type ShieldHandle, type DrillAuraHandle } from './art/playerFx';
 import TrailFx from './art/trails/TrailFx';
+import { decorateTool } from './art/toolFx';
+import { viewDt } from './timeScale';
 
 export enum Controls {
   left = 'left',
@@ -18,9 +20,9 @@ export enum Controls {
 }
 
 /** World-size multiplier applied to every tool model (all are ~1.56 tall). */
-export const TOOL_SCALE = 1.2;
+export const TOOL_SCALE = 1.5;
 /** Tool centre sits a bit below the sim position so the blade leads and the handle stays on screen. */
-const TOOL_OFFSET_Y = -0.28;
+const TOOL_OFFSET_Y = -0.1;
 const TWO_PI = Math.PI * 2;
 
 export default function Player() {
@@ -43,8 +45,17 @@ export default function Player() {
   const tintColor = useMemo(() => new THREE.Color(), []);
 
   const skin = useGameStore((s) => s.meta.selectedSkin);
-  const rig = useMemo(() => buildTool(skin), [skin]);
-  useEffect(() => () => rig.dispose(), [rig]);
+  const { rig, undo } = useMemo(() => {
+    const r = buildTool(skin);
+    return { rig: r, undo: decorateTool(r) };
+  }, [skin]);
+  useEffect(
+    () => () => {
+      undo();
+      rig.dispose();
+    },
+    [rig, undo],
+  );
 
   // React to simulation events: squash/stretch, tilt, thrust, audio, gamepad rumble.
   useEffect(() => {
@@ -114,7 +125,7 @@ export default function Player() {
     const store = useGameStore.getState();
     if (store.phase !== 'playing' || store.paused) return;
 
-    const dt = Math.min(delta, 0.05);
+    const dt = viewDt(delta);
     const t = state.clock.elapsedTime;
     const p = sim.player;
 

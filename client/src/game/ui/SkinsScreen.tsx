@@ -4,7 +4,7 @@ import { SKINS, TRAILS, achievementProgress, isOwned, type CosmeticDef } from '.
 import { loadSave } from '../save';
 import { UI } from '../art/palette';
 import Icon from './icons';
-import { Button, GemAmount, Panel, ProgressBar, ScreenFrame, fmt } from './kit';
+import { Button, GemAmount, Num, Panel, ProgressBar, ScreenFrame, fmt } from './kit';
 import { useFocusNav } from './useFocusNav';
 
 export default function SkinsScreen({ onBack }: { onBack: () => void }) {
@@ -26,13 +26,14 @@ export default function SkinsScreen({ onBack }: { onBack: () => void }) {
     return () => clearTimeout(t);
   }, [float]);
 
-  const act = (c: CosmeticDef) => {
+  const act = (c: CosmeticDef): boolean => {
     if (!isOwned(save, c.id)) {
       const r = buyCosmetic(c.id);
       if (r.ok && c.unlock.kind === 'price') { setFloat({ key: Date.now(), amount: c.unlock.gems }); setFresh(c.id); }
-      return;
+      return r.ok;
     }
-    if (c.kind === 'skin') selectSkin(c.id); else selectTrail(c.id);
+    const r = c.kind === 'skin' ? selectSkin(c.id) : selectTrail(c.id);
+    return r.ok;
   };
 
   const card = (c: CosmeticDef, first: boolean) => {
@@ -47,7 +48,7 @@ export default function SkinsScreen({ onBack }: { onBack: () => void }) {
     let variant: 'default' | 'gold' | 'primary' = 'default';
     if (selected) { label = <><Icon name="check" size={20} /> Equipped</>; disabled = true; }
     else if (owned) { label = 'Equip'; variant = 'gold'; }
-    else if (u.kind === 'price') { label = canBuy ? <>Buy <GemAmount value={price} /></> : <><GemAmount value={price} /> <span style={{ fontSize: 14 }}>· need {fmt(price - meta.gems)} more</span></>; disabled = !canBuy; variant = canBuy ? 'gold' : 'default'; }
+    else if (u.kind === 'price') { label = canBuy ? <>Buy <GemAmount value={price} /></> : <><GemAmount value={price} /> <span style={{ fontSize: 14 }}>· need <Num>{fmt(price - meta.gems)}</Num> more</span></>; disabled = !canBuy; variant = canBuy ? 'gold' : 'default'; }
     else { label = <><Icon name="lock" size={18} /> Locked</>; disabled = true; }
     return (
       <Panel key={c.id} affordable={canBuy} className="dd-in" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, borderColor: selected ? UI.good : undefined, position: 'relative', overflow: 'hidden' }}>
@@ -66,10 +67,10 @@ export default function SkinsScreen({ onBack }: { onBack: () => void }) {
         {prog && !owned && (
           <div>
             <ProgressBar fraction={prog.current / prog.target} />
-            <div className="dd-dim" style={{ fontSize: 12, marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{fmt(Math.min(prog.current, prog.target))} / {fmt(prog.target)}</div>
+            <Num className="dd-dim" style={{ fontSize: 12, marginTop: 4, display: 'block', fontWeight: 600 }}>{fmt(Math.min(prog.current, prog.target))} / {fmt(prog.target)}</Num>
           </div>
         )}
-        <Button block small variant={variant} disabled={disabled} onClick={() => act(c)} navId={`${c.kind}-${c.id}`} isDefault={first}
+        <Button block small variant={variant} disabled={disabled} sfx={owned ? 'select' : 'buy'} onClick={() => act(c)} navId={`${c.kind}-${c.id}`} isDefault={first}
           aria-label={`${selected ? 'Equipped' : owned ? 'Equip' : disabled ? 'Locked' : 'Buy'} ${c.name}`}
           title={disabled && !selected && !owned ? (u.kind === 'achievement' ? u.label : `Need ${fmt(price - meta.gems)} more gems`) : undefined}>
           {label}

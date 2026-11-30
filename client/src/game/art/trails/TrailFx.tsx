@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { sim } from '../../sim/simulation';
 import { useGameStore } from '../../useGameStore';
 import { MAX_SPEED } from '../../constants';
+import { viewDt } from '../../timeScale';
 
 type Shape = 'puff' | 'spark' | 'shard' | 'bubble' | 'glitter';
 
@@ -141,7 +142,7 @@ function TrailInner({ cfg }: { cfg: TrailCfg }) {
     const store = useGameStore.getState();
     const live = store.phase === 'playing' && !store.paused;
     const p = sim.player;
-    const dt = Math.min(delta, 0.05);
+    const dt = viewDt(delta);
     const t = state.clock.elapsedTime;
     const speedRatio = Math.min(1, p.speed / MAX_SPEED);
 

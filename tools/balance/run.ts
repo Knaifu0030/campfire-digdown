@@ -40,6 +40,8 @@ const DAILY_EVERY = Number(arg('daily-every', '8'));
 const ONLY = arg('only', '').split(',').filter(Boolean);
 const DUMP = arg('dump', '');
 const NO_CLEAN = argv.includes('--no-clean');
+/** Economy sensitivity: scale the gems of every bootstrapped run (e.g. 0.5 = the player collects half what the bot does). */
+const GEM_SCALE = Number(arg('gem-scale', '1'));
 
 // ---------------------------------------------------------------------------
 // upgrade sets
@@ -220,6 +222,24 @@ if (DUMP) {
   process.exit(0);
 }
 
+if (argv.includes('--ablate')) {
+  // npm run balance -- --ablate [--profile average] [--n 150]: each upgrade alone at max level vs none
+  const base = PROFILES[arg('profile', 'average')];
+  console.log(`upgrade ablation on '${base.name}' (n=${N}): each upgrade alone at max level`);
+  console.log(`${padr('upgrade', 16)}${pad('cost', 7)}${pad('depth med', 10)}${pad('time med', 9)}${pad('gems/run', 9)}${pad('pu/run', 8)}${pad('>=300', 7)}${pad('>=600', 7)}`);
+  const sets: [string, UpgradeLevels][] = [['(none)', lv({})], ...UPGRADE_IDS.map((id) => [id, lv({ [id]: UPGRADES[id].maxLevel })] as [string, UpgradeLevels])];
+  for (const [name, levels] of sets) {
+    const mods = modsFor(levels);
+    const rs: RunRecord[] = [];
+    for (let i = 0; i < N; i++) rs.push(runOne(SEED0 + i, base, { maxTime: MAX_TIME, modifiers: mods }));
+    const sm = summarise(name, base, levels, rs);
+    // banked gems include the gemValue multiplier
+    const banked = mean(rs.map((r) => Math.floor(r.gems * mods.gemValueMult + 1e-9)));
+    console.log(`${padr(name, 16)}${pad(f0(costOf(levels)), 7)}${pad(f0(sm.depth.median), 10)}${pad(f0(sm.time.median), 9)}${pad(f1(banked), 9)}${pad(f2(sm.powerupsCollectedPerRun), 8)}${pad(f0(sm.survival[300]) + '%', 7)}${pad(f0(sm.survival[600]) + '%', 7)}`);
+  }
+  process.exit(0);
+}
+
 if (arg('sweep', '')) {
   // npm run balance -- --sweep mistakeRate --profile average --n 150   (also: greed, reactionDelay, timingJitter)
   const field = arg('sweep', '') as keyof BotProfile;
@@ -313,7 +333,7 @@ if (summaries.perfect) {
     dump += `\n##### seed ${x.seed} row ${x.row} cause ${x.cause} t=${f1(x.time)}s speed ${f1(x.rowsPerSec)} rows/s event ${x.event} burst ${f1(x.speedBurst)} onWall ${x.onDashRow} wallWithin14 ${x.dashRowWithin14}\n${x.dumpLive}`;
   }
   writeFileSync(join(OUT, 'perfect-deaths.txt'), '@ = bot lane, = = generator safe-path lane, - = consumed cell, % cracked, # hard, ~ lava, * gem\n' + dump);
-  console.log(`   deaths above row 1000 (full dumps in out/perfect-deaths.txt): ${shallow.map((x) => `seed ${x.seed} row ${x.row} ${x.cause}${x.onDashRow ? '(wall)' : ''}${x.dashRowWithin14 ? '+wall<=14 above' : ''} v=${f1(x.rowsPerSec)}`).join('; ') || 'none'}`);
+  console.log(`   deaths before row 1000 (full dumps in out/perfect-deaths.txt): ${shallow.map((x) => `seed ${x.seed} row ${x.row} ${x.cause}${x.onDashRow ? '(wall)' : ''}${x.dashRowWithin14 ? '+wall<=14 above' : ''} v=${f1(x.rowsPerSec)}`).join('; ') || 'none'}`);
   checks.perfect = { died: died.length, byCause, onWall, wallPair, fast, shallow: shallow.map((x) => ({ seed: x.seed, row: x.row, cause: x.cause, onWall: x.onDashRow, wallWithin14: x.dashRowWithin14, rowsPerSec: x.rowsPerSec, event: x.event })) };
 }
 
@@ -374,6 +394,7 @@ function economy(): void {
       const mods = getRunModifiers(save);
       const res: RunResult = {
         ...pick.res,
+        gems: Math.floor(pick.res.gems * GEM_SCALE),
         mode: daily ? 'daily' : 'normal',
         dailyDate: daily ? `2030-01-${String(run).padStart(5, '0')}` : undefined,
         gemValueMult: daily ? 1 : mods.gemValueMult,
@@ -410,7 +431,7 @@ function economy(): void {
   }
   const med = (a: number[]) => (a.length ? pct(a, 0.5) : NaN);
   console.log(`\n=== (d) economy (bootstrap of average-profile runs through the real meta layer; ${OVERHEAD}s menu overhead per run, 1 daily run per ${DAILY_EVERY}; cheapest-upgrade-first spending) ===`);
-  console.log(`   tree cost ${total} gems (mid set ${midCost}); cheapest first level ${minCost}`);
+  console.log(`   gem scale ${GEM_SCALE}; tree cost ${total} gems (mid set ${midCost}); cheapest first level ${minCost}`);
   console.log(`   avg gems per run: collected ${f1(mean(base.map((r) => r.result.gems)))} | banked incl. mission rewards, over a campaign ${f1(mean(gemsPerRun))} (missions are ${f0((missionGemsAll / (missionGemsAll + runGemsAll)) * 100)}% of income)`);
   console.log(`   first upgrade affordable (${minCost} gems): median ${f1(med(firstAff))} runs (${f1(med(firstAffMin))} min) [p10 ${f1(pct(firstAff, 0.1))}, p90 ${f1(pct(firstAff, 0.9))} runs]`);
   for (const m of milestones) {

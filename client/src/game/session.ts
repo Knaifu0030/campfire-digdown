@@ -28,10 +28,16 @@ import {
 import { effectiveComboWindow, effectiveDashCooldown } from './sim/simulation';
 import { randomSeed } from './sim/rng';
 import { resetFx } from './fx';
+import { getTimeScale } from './timeScale';
+
+/** View-driver time feel (the sim keeps its fixed step; only the frame delta fed to the accumulator is scaled). */
+export { requestHitStop, setTimeScale, slowMo } from './timeScale';
 import { useGameStore, type GameStoreState } from './useGameStore';
 import { loadSave } from './save';
 import { planRun, type RunConfig, type RunSummary } from './meta/progression';
 import { runResultFromSim, type RunMode, type RunResult } from './meta/runResult';
+import { beginReplayRecording, recordReplayInput, takeReplay } from './net/recorder';
+import { onRunFinished } from './net';
 
 /** Max frame time fed into the accumulator (same 0.05s clamp the game always used). */
 const MAX_FRAME_DELTA = 0.05;
@@ -77,6 +83,7 @@ export function startRun(opts: StartRunOptions | RunMode = 'normal'): RunConfig 
   } else {
     resetSim(config.seed, sim, { modifiers: config.modifiers });
   }
+  beginReplayRecording(sim, config.mode, config.dailyDate); // leaderboard replay (net/)
   resetFx();
   driver.accumulator = 0;
   driver.pending.moveLeft = false;
@@ -99,7 +106,10 @@ export function currentRunResult(): RunResult {
 
 /** End the run: bank + persist via the store. Returns null if it was already finished. */
 export function finishRun(): RunSummary | null {
-  return useGameStore.getState().finishRun(currentRunResult());
+  const summary = useGameStore.getState().finishRun(currentRunResult());
+  // Leaderboard: queue the replay (auto-submitted when a player name is set). Never throws.
+  if (summary) onRunFinished(takeReplay(sim), { score: summary.score, depth: summary.depth });
+  return summary;
 }
 
 /**
@@ -113,9 +123,10 @@ export function advanceSim(frameDelta: number, input: SimInput): boolean {
   pending.moveRight ||= input.moveRight;
   pending.dash ||= input.dash;
 
-  driver.accumulator += Math.min(frameDelta, MAX_FRAME_DELTA);
+  driver.accumulator += Math.min(frameDelta, MAX_FRAME_DELTA) * getTimeScale();
   while (driver.accumulator >= FIXED_DT) {
     driver.accumulator -= FIXED_DT;
+    recordReplayInput(sim.tick + 1, pending); // exactly the input this step gets (net/recorder)
     stepSim(FIXED_DT, pending);
     pending.moveLeft = false;
     pending.moveRight = false;

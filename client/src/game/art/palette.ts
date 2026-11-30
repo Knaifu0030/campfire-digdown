@@ -138,6 +138,8 @@ export const OBJECT = {
   tntBand: '#f6e7c1',
   tntFuse: '#ffcf4a',
   lavaCore: '#ffb21a',
+  /** Lava core as rendered: orange, not yellow (read-through-the-crust colour). */
+  lavaGlow: '#ff6a14',
   lavaCrust: '#7a1c08',
   shield: '#4aa8ff',
   magnet: '#c45cff',

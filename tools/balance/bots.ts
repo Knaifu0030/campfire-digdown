@@ -225,19 +225,21 @@ export class Bot {
     const D = prof.reactionDelay;
     const H = Math.max(2, Math.min(MAX_H, prof.lookahead, Math.floor(VISIBLE_ROWS - v * D)));
     const gneed = Math.max(1, Math.min(MAX_S, Math.ceil(v * prof.minActionInterval - 1e-9)));
-    const S = gneed;
-    const SN = S + 1;
+    // A forced wall needs the lane settled before the dash starts: no press for `leadRows` rows before the cracked cell.
+    // (A player who can press faster than DASH_LEAD/2 can still re-aim inside the window, so no lock for them.)
+    const leadRows = prof.minActionInterval <= DASH_LEAD / 2 ? 0 : Math.min(MAX_S - 1, Math.ceil(DASH_LEAD * DASH_SPEED_MULT * v));
     const eT = Math.max(0, state.time - this.lastInputT);
     const first = c + 1;
 
+    const S0 = gneed;
     // Earliest DP step j* at which a press is physically possible (time since the last press vs minActionInterval).
     const tWin = Math.max(0, first - rowf) / v;
     let jStar = 0;
     if (eT + 0.7 * tWin < prof.minActionInterval - 1e-9) {
       jStar = 1;
-      while (jStar < S && eT + (jStar - 1) / v + tWin < prof.minActionInterval - 1e-9) jStar++;
+      while (jStar < S0 && eT + (jStar - 1) / v + tWin < prof.minActionInterval - 1e-9) jStar++;
     }
-    const sRoot = Math.max(0, S - jStar);
+    const rootWait = jStar; // DP steps to wait before the first press is physically possible
 
     // ---- load the visible rows
     let hasCracked = false;
@@ -278,6 +280,9 @@ export class Bot {
     const cd = p.dashCooldown;
     const heatOk = p.heat < 0.4;
 
+    const S = hasCracked && !p.dashActive ? Math.max(gneed, Math.min(MAX_S, leadRows + 1)) : gneed;
+    const SN = S + 1;
+    const sRoot = rootWait === 0 ? S : Math.max(0, gneed - rootWait);
     // dash readiness dimension: rows until the dash can be pressed again (only tracked when cracked rock is in view)
     const dmax = hasCracked ? Math.min(MAX_D, Math.max(1, Math.ceil(effCooldown(state) * v - 1e-9))) : 0;
     const DN = dmax + 1;
@@ -308,7 +313,7 @@ export class Bot {
     let tmpSh = 0;
     let tmpD = 0;
     /** Cost of entering (nl, row first+j) from a state with shield flag sh / dash-ready counter d. Sets tmpSh, tmpD. */
-    const enter = (j: number, nl: number, sh: number, d: number, move: boolean): number => {
+    const enter = (j: number, nl: number, sh: number, d: number, move: boolean, sNow: number): number => {
       const k = first + j;
       const t = this.rowType[j * L + nl] as BlockType;
       const tReach = Math.max(0, (k - rowf) / v);
@@ -334,7 +339,8 @@ export class Bot {
           if (p.dashActive && tReach <= p.dashTimer) { cost += 0.8 - crackedV; break; } // already dashing: no new press
           // a forced wall needs the dash as soon as it is ready; a voluntary smash wants 0.3 s of slack
           const slack = wall ? 0 : 0.3;
-          if (d === 0 && (j > 0 || cd + slack <= tReach)) { cost += 0.8 - (wall ? 0 : crackedV); tmpD = dmax; }
+          const settled = !move && sNow >= leadRows + 1; // lane unchanged through the dash window
+          if (d === 0 && settled && (j > 0 || cd + slack <= tReach)) { cost += 0.8 - (wall ? 0 : crackedV); tmpD = dmax; }
           else if (shieldOn) { cost += SHIELD_COST; tmpSh = 1; } else cost += LETHAL;
           break;
         }
@@ -364,7 +370,7 @@ export class Bot {
                 if (nl < 0 || nl >= L) continue;
                 const move = nl !== l;
                 if (move && s < gneed) continue;
-                const cost = enter(j, nl, sh, d, move);
+                const cost = enter(j, nl, sh, d, move, s);
                 const s2 = move ? Math.min(S, 1) : Math.min(S, s + 1);
                 const tot = cost + this.V[at(j + 1, nl, s2, tmpSh, tmpD)];
                 if (tot < best) { best = tot; bestNl = nl; }
@@ -386,7 +392,7 @@ export class Bot {
       if (nl < 0 || nl >= L) continue;
       const move = nl !== L0;
       if (move && sRoot < gneed) continue;
-      const cost = enter(0, nl, sh0, d0, move);
+      const cost = enter(0, nl, sh0, d0, move, sRoot);
       const s2 = move ? Math.min(S, 1) : Math.min(S, sRoot + 1);
       opts.push({ nl, q: cost + this.V[at(1, nl, s2, tmpSh, tmpD)] });
     }

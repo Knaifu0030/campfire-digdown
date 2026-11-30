@@ -144,7 +144,7 @@ export default function Backdrop() {
   return (
     <>
       <mesh ref={glowRef} position={[0, 0, -36]} renderOrder={-1} frustumCulled={false}>
-        <planeGeometry args={[90, 70]} />
+        <planeGeometry args={[170, 110]} />
         <primitive object={ctx.glowMat} attach="material" />
       </mesh>
       <primitive object={ctx.mesh} />

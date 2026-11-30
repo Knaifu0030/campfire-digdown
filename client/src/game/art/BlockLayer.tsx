@@ -11,6 +11,7 @@ import { buildPowerModels } from './powerModels';
 import { hash3, hashByte } from './rng';
 import { getQuality } from './quality';
 import type { ArtMaterial } from './materials';
+import { makeHullGeometry } from './outline';
 
 const CAP = 260;
 const VIS_BEHIND = 5;
@@ -36,6 +37,9 @@ export default function BlockLayer() {
     const power = buildPowerModels();
     const slots: Slot[] = [];
     const base: Record<string, number> = {};
+    // thin near-black outline hulls behind every HARD rock: keeps it the darkest, most separated shape in every biome
+    const hullMat = new THREE.MeshBasicMaterial({ color: '#06070b', side: THREE.BackSide });
+    const hullSlots = models.hard.geos.map((g) => makeInstanced(makeHullGeometry(g, 0.05), hullMat, false));
     const add = (key: string, m: KindModel) => {
       base[key] = slots.length;
       for (const g of m.geos) slots.push(makeInstanced(g, m.material, true));
@@ -51,6 +55,8 @@ export default function BlockLayer() {
       base[k] = slots.length;
       slots.push(makeInstanced(power[k], power.material, false));
     }
+    base.hull = slots.length;
+    for (const h of hullSlots) slots.push(h);
     base.ring = slots.length;
     const ringMat = new THREE.MeshBasicMaterial({
       map: power.ringTexture,
@@ -79,6 +85,7 @@ export default function BlockLayer() {
       }
       materials.forEach((m) => m.dispose());
       ringMat.dispose();
+      hullMat.dispose();
       power.ringTexture.dispose();
     };
     return {
@@ -169,8 +176,10 @@ export default function BlockLayer() {
             break;
           }
           case BlockType.HARD: {
-            tmp.color.copy(pal.hard).multiplyScalar(0.9 + j3 * 0.2);
+            // darkest thing on screen in every biome: body well below the biome's own hard colour, cold rim stays
+            tmp.color.copy(pal.hard).multiplyScalar((0.9 + j3 * 0.2) * 0.55);
             push(slots[base.hard + v4], x, y, 0, j1 * 0.1, j0 * 0.14, j0 * 0.12, 1 + j1 * 0.05, 1 + j0 * 0.05, 1, tmp.color);
+            push(slots[base.hull + v4], x, y, 0, j1 * 0.1, j0 * 0.14, j0 * 0.12, 1 + j1 * 0.05, 1 + j0 * 0.05, 1, null);
             break;
           }
           case BlockType.CRACKED: {

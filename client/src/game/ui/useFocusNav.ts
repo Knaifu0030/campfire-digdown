@@ -9,9 +9,14 @@
  *   - default focus on mount (`defaultSelector`, else the first [data-nav-default], else the first [data-nav])
  *   - a "last input was keyboard/gamepad" flag on <html data-input="kbd|pointer"> so the focus ring is
  *     only drawn for non-pointer input (see kit CSS).
+ *   - sound: uiSfx.move() on every focus move, uiSfx.back() on Esc / B (activation sounds live in <Button>)
+ *   - sliders: an element with `data-nav-adjust` gets a "dd-adjust" CustomEvent (detail -1 / +1) on left/right
+ *     instead of the focus moving (see <Slider> in ./kit)
  * Key auto-repeat of Enter/Space is swallowed so a held key cannot activate a freshly opened screen.
  */
 import { useEffect, useRef, type RefObject } from 'react';
+import { uiSfx } from '../audio';
+import { registerBackHandler } from './native';
 
 type Dir = 'up' | 'down' | 'left' | 'right';
 
@@ -61,8 +66,17 @@ export function moveFocus(root: HTMLElement, dir: Dir): boolean {
     const score = primary + lateral * 2.5;
     if (score < bestScore) { bestScore = score; best = el; }
   }
-  if (best) { focusEl(best); return true; }
+  if (best) { focusEl(best); uiSfx.move(); return true; }
   return false;
+}
+
+/** If the focused element is a slider, nudge it instead of moving focus. */
+function adjustFocused(root: HTMLElement | null, dir: Dir): boolean {
+  if (dir !== 'left' && dir !== 'right') return false;
+  const el = document.activeElement as HTMLElement | null;
+  if (!el || !root?.contains(el) || !el.hasAttribute('data-nav-adjust')) return false;
+  el.dispatchEvent(new CustomEvent('dd-adjust', { detail: dir === 'left' ? -1 : 1 }));
+  return true;
 }
 
 export interface FocusNavOptions {
@@ -71,11 +85,29 @@ export interface FocusNavOptions {
   onBack?: () => void;
   /** CSS selector (inside root) of the element to focus on mount. */
   defaultSelector?: string;
+  /** While this returns true the hook ignores the keyboard (e.g. a key-capture prompt is open). */
+  isCapturing?: () => boolean;
 }
 
-export function useFocusNav({ root, enabled = true, onBack, defaultSelector }: FocusNavOptions) {
+export function useFocusNav({ root, enabled = true, onBack, defaultSelector, isCapturing }: FocusNavOptions) {
   const backRef = useRef(onBack);
   backRef.current = onBack;
+  const capRef = useRef(isCapturing);
+  capRef.current = isCapturing;
+  const hasBack = !!onBack;
+
+  // Back handler for the native wrapper / browser back (top-most enabled screen wins).
+  useEffect(() => {
+    if (!enabled || !hasBack) return;
+    return registerBackHandler(() => backRef.current?.());
+  }, [enabled, hasBack]);
+
+  // Modal behaviour: remember what had focus and give it back when this screen goes away.
+  useEffect(() => {
+    if (!enabled) return;
+    const prev = document.activeElement as HTMLElement | null;
+    return () => { if (prev && prev !== document.body && document.body.contains(prev)) prev.focus({ preventScroll: true }); };
+  }, [enabled]);
 
   // Default focus.
   useEffect(() => {
@@ -95,14 +127,29 @@ export function useFocusNav({ root, enabled = true, onBack, defaultSelector }: F
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (capRef.current?.()) return;
       if ((e.code === 'Enter' || e.code === 'Space') && e.repeat) {
         e.preventDefault();
         return;
       }
+      if (e.code === 'Tab' && root.current) {
+        // Trap Tab inside this screen.
+        const items = navItems(root.current);
+        if (items.length) {
+          const first = items[0];
+          const last = items[items.length - 1];
+          const cur = document.activeElement as HTMLElement | null;
+          if (!e.shiftKey && cur === last) { e.preventDefault(); focusEl(first); }
+          else if (e.shiftKey && cur === first) { e.preventDefault(); focusEl(last); }
+          else if (!cur || !root.current.contains(cur)) { e.preventDefault(); focusEl(e.shiftKey ? last : first); }
+        }
+      }
       if (e.code === 'Escape') {
         if (e.repeat || !backRef.current) return;
         e.preventDefault();
+        e.stopPropagation(); // keep the app-level Esc (pause toggle) from also firing
         setInput('kbd');
+        uiSfx.back();
         backRef.current();
         return;
       }
@@ -110,7 +157,7 @@ export function useFocusNav({ root, enabled = true, onBack, defaultSelector }: F
       if (dir && root.current) {
         e.preventDefault();
         setInput('kbd');
-        moveFocus(root.current, dir);
+        if (!adjustFocused(root.current, dir)) moveFocus(root.current, dir);
         return;
       }
       if (e.code === 'Tab' || e.code === 'Enter' || e.code === 'Space') {
@@ -156,7 +203,7 @@ export function useFocusNav({ root, enabled = true, onBack, defaultSelector }: F
         if (dir && (dir !== heldDir || now >= nextRepeat)) {
           nextRepeat = now + (dir === heldDir ? 140 : 380);
           setInput('kbd');
-          if (root.current) moveFocus(root.current, dir);
+          if (root.current && !adjustFocused(root.current, dir)) moveFocus(root.current, dir);
         }
         heldDir = dir;
         const a = b(0);
@@ -167,7 +214,7 @@ export function useFocusNav({ root, enabled = true, onBack, defaultSelector }: F
           if (el && root.current?.contains(el) && el.hasAttribute('data-nav')) el.click();
           else if (root.current) moveFocus(root.current, 'down');
         }
-        if (bb && !prevB) backRef.current?.();
+        if (bb && !prevB && backRef.current) { uiSfx.back(); backRef.current(); }
         prevA = a;
         prevB = bb;
       }

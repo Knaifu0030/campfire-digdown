@@ -10,6 +10,7 @@ import { OBJECT } from './palette';
 import { finish, jitter, merge } from './geo';
 import { makeArtMaterial } from './materials';
 import { getQuality } from './quality';
+import { viewDt } from '../timeScale';
 import { makeRng } from './rng';
 
 const POOL = 200;
@@ -112,7 +113,7 @@ export default function Debris() {
   useFrame((state, delta) => {
     const store = useGameStore.getState();
     if (store.phase !== 'playing' && store.phase !== 'gameover') return;
-    const dt = Math.min(delta, 0.05);
+    const dt = viewDt(delta);
     const { d, tmp, mesh } = ctx;
     ctx.mat.art.uTime.value = state.clock.elapsedTime;
     let n = 0;

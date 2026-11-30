@@ -93,7 +93,8 @@ export default function WallLayer() {
     const row0 = getCurrentRow();
     const pb = getBiomeBlend(row0, tmp.pBlend);
     (ctx.props.moss.material as ArtMaterial).art.uEmit.value = pb.id === 'stone' ? 0.7 : pb.id === 'soil' ? 0.04 : 0.2;
-    (ctx.props.crystal.material as ArtMaterial).art.uEmit.value = 0.5 + Math.sin(t * 1.6) * 0.08;
+    // clamped: bright enough to read as crystal, never enough to blow out to white under bloom
+    (ctx.props.crystal.material as ArtMaterial).art.uEmit.value = 0.3 + Math.sin(t * 1.6) * 0.05;
     ctx.mats.forEach((m) => {
       if ('art' in m) m.art.uTime.value = t;
     });
@@ -173,7 +174,7 @@ export default function WallLayer() {
               push(propSlots.vent, side * ox, py, pz + 0.02, 0, 0, (r0 - 0.5) * 1.0, s * 0.6, s * 1.0, 1);
               break;
             case 'crystal':
-              tmp.color.copy(pal.wallAccent).multiplyScalar(0.8 + r1 * 0.5);
+              tmp.color.copy(pal.wallAccent).multiplyScalar(0.4 + r1 * 0.22);
               push(propSlots.crystal, side * ox, py, pz - 0.05, (r3 - 0.5) * 0.6, side * (0.3 + r0 * 0.3), (r1 - 0.5) * 0.6, s * 1.1, s * 1.1, s * 1.1);
               break;
           }

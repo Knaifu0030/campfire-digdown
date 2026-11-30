@@ -3,7 +3,7 @@ import { useGameStore } from '../useGameStore';
 import { UPGRADES, UPGRADE_IDS, type UpgradeId } from '../meta';
 import { UI } from '../art/palette';
 import Icon, { type IconName } from './icons';
-import { Button, GemAmount, Panel, Pips, ScreenFrame, DISPLAY, fmt } from './kit';
+import { Button, GemAmount, Num, Panel, Pips, ScreenFrame, fmt } from './kit';
 import { useFocusNav } from './useFocusNav';
 
 const ICONS: Record<UpgradeId, IconName> = {
@@ -25,12 +25,13 @@ export default function UpgradesScreen({ onBack }: { onBack: () => void }) {
     return () => clearTimeout(t);
   }, [float]);
 
-  const buy = (id: UpgradeId, cost: number) => {
+  const buy = (id: UpgradeId, cost: number): boolean => {
     const r = buyUpgrade(id);
     if (r.ok) {
       setFloat({ key: Date.now(), amount: cost });
       setBoughtId({ id, n: Date.now() });
     }
+    return r.ok;
   };
 
   return (
@@ -60,25 +61,25 @@ export default function UpgradesScreen({ onBack }: { onBack: () => void }) {
                   </div>
                 </div>
                 <div style={{ fontSize: 13.5, lineHeight: 1.4, color: UI.inkDim }}>{d.description}</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: DISPLAY, fontSize: 20, fontVariantNumeric: 'tabular-nums' }}>
-                  <span>{d.formatEffect(level)}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, flexWrap: 'wrap' }}>
+                  <Num>{d.formatEffect(level)}</Num>
                   {maxed ? (
                     <span style={{ color: UI.good, fontSize: 14, letterSpacing: '.14em' }} className="dd-label">MAX</span>
                   ) : (
                     <>
                       <span className="dd-dim">→</span>
-                      <span style={{ color: UI.gold }}>{d.formatEffect(level + 1)}</span>
+                      <Num style={{ color: UI.gold }}>{d.formatEffect(level + 1)}</Num>
                     </>
                   )}
                 </div>
                 <Button
                   block variant={can ? 'gold' : 'default'} disabled={!can}
-                  onClick={() => cost !== null && buy(id, cost)}
+                  sfx="buy" onClick={() => cost !== null ? buy(id, cost) : false}
                   navId={`buy-${id}`} isDefault={i === 0}
                   title={maxed ? 'Fully upgraded' : missing ? `Need ${fmt(missing)} more gems` : undefined}
                   aria-label={maxed ? `${d.name} maxed` : `Buy ${d.name} level ${level + 1} for ${cost} gems`}
                 >
-                  {maxed ? (<><Icon name="check" size={20} /> Maxed</>) : can ? (<>Buy <GemAmount value={cost} /></>) : (<><GemAmount value={cost} /> <span style={{ fontSize: 14 }}>· need {fmt(missing)} more</span></>)}
+                  {maxed ? (<><Icon name="check" size={20} /> Maxed</>) : can ? (<>Buy <GemAmount value={cost} /></>) : (<><GemAmount value={cost} /> <span style={{ fontSize: 14 }}>· need <Num>{fmt(missing)}</Num> more</span></>)}
                 </Button>
               </Panel>
             );

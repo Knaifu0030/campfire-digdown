@@ -6,9 +6,16 @@ export interface ControlBinding {
   keys: string[];
 }
 
+const STORAGE_KEY = 'digdown.controls.v1';
+
+/** Keys that can never be bound (cancel, mute, menu confirm). */
+export const RESERVED_KEYS = ['Escape', 'KeyM', 'Enter', 'Tab'];
+
 interface ControlsStore {
   bindings: ControlBinding[];
   rebindingAction: string | null;
+  /** Set when the last capture was refused (reserved key) or stole a key from another action. */
+  notice: string | null;
   setRebinding: (action: string | null) => void;
   updateBinding: (action: string, newKey: string) => void;
   resetDefaults: () => void;
@@ -24,24 +31,59 @@ function cloneBindings(b: ControlBinding[]): ControlBinding[] {
   return b.map((x) => ({ ...x, keys: [...x.keys] }));
 }
 
-export const useControlsStore = create<ControlsStore>((set) => ({
-  bindings: cloneBindings(DEFAULT_BINDINGS),
-  rebindingAction: null,
+function loadBindings(): ControlBinding[] {
+  const base = cloneBindings(DEFAULT_BINDINGS);
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+    if (!Array.isArray(raw)) return base;
+    for (const b of base) {
+      const saved = raw.find((r: { action?: unknown }) => r?.action === b.action);
+      if (saved && Array.isArray(saved.keys) && saved.keys.length > 0 && saved.keys.every((k: unknown) => typeof k === 'string')) b.keys = saved.keys.slice(0, 3);
+    }
+  } catch { /* ignore */ }
+  return base;
+}
 
-  setRebinding: (action) => set({ rebindingAction: action }),
+function persist(bindings: ControlBinding[]) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(bindings.map(({ action, keys }) => ({ action, keys }))));
+  } catch { /* ignore */ }
+}
+
+export const useControlsStore = create<ControlsStore>((set) => ({
+  bindings: loadBindings(),
+  rebindingAction: null,
+  notice: null,
+
+  setRebinding: (action) => set({ rebindingAction: action, notice: null }),
 
   updateBinding: (action, newKey) =>
     set((state) => {
+      if (RESERVED_KEYS.includes(newKey)) {
+        return { notice: `${getKeyLabel(newKey)} is reserved. Pick another key.` };
+      }
       const next = cloneBindings(state.bindings);
       const binding = next.find((b) => b.action === action);
-      if (binding) {
-        binding.keys = [newKey];
+      if (!binding) return { rebindingAction: null };
+      const oldKeys = binding.keys;
+      binding.keys = [newKey];
+      let notice: string | null = null;
+      // A key can only drive one action: take it from the others (they fall back to the key we replaced).
+      for (const o of next) {
+        if (o === binding || !o.keys.includes(newKey)) continue;
+        o.keys = o.keys.filter((k) => k !== newKey);
+        if (o.keys.length === 0) o.keys = [oldKeys[0]];
+        notice = `${getKeyLabel(newKey)} moved from ${o.label}; it now uses ${o.keys.map(getKeyLabel).join(' / ')}.`;
       }
-      return { bindings: next, rebindingAction: null };
+      persist(next);
+      return { bindings: next, rebindingAction: null, notice };
     }),
 
-  resetDefaults: () =>
-    set({ bindings: cloneBindings(DEFAULT_BINDINGS), rebindingAction: null }),
+  resetDefaults: () => {
+    const b = cloneBindings(DEFAULT_BINDINGS);
+    persist(b);
+    set({ bindings: b, rebindingAction: null, notice: null });
+  },
 }));
 
 export function getKeyLabel(code: string): string {

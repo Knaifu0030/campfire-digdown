@@ -15,6 +15,8 @@ export default defineConfig({
       "client/src/game/__tests__/**/*.test.ts",
       "client/src/game/meta/__tests__/**/*.test.ts",
       "client/src/game/audio/__tests__/**/*.test.ts",
+      "client/src/game/net/__tests__/**/*.test.ts",
+      "server/__tests__/**/*.test.ts",
     ],
   },
 });

@@ -1,270 +1,52 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
-import { useAudioSettings, setMusicVolume } from './audio';
-import MuteButton from './MuteButton';
+import { useAudioSettings, toggleMuted } from './audio';
 import { resetGameState } from './session';
-import {
-  useControlsStore,
-  getKeyLabel,
-} from './useControlsStore';
-import { useGamepadButton } from './useGamepadButton';
+import { UI } from './art/palette';
+import Icon from './ui/icons';
+import { Button, IconButton, Num, Panel, UIStyles, fmt } from './ui/kit';
+import { useFocusNav } from './ui/useFocusNav';
+import SettingsScreen from './ui/SettingsScreen';
 
-const FONT = "'Pirata One', 'Inter', sans-serif";
-
+/** Pause overlay in the shared kit: Resume / Settings / Exit, with a mute shortcut and the run's stats. */
 export default function PauseMenu() {
+  const [view, setView] = useState<'main' | 'settings'>('main');
+  const [visitedSettings, setVisited] = useState(false);
   const setPaused = useGameStore((s) => s.setPaused);
   const restart = useGameStore((s) => s.restart);
-  const [view, setView] = useState<'main' | 'options'>('main');
-  const isMuted = useAudioSettings((s) => s.muted);
-  const musicVolume = useAudioSettings((s) => s.musicVolume);
-  const bindings = useControlsStore((s) => s.bindings);
-  const rebindingAction = useControlsStore((s) => s.rebindingAction);
-  const setRebinding = useControlsStore((s) => s.setRebinding);
-  const updateBinding = useControlsStore((s) => s.updateBinding);
-  const resetDefaults = useControlsStore((s) => s.resetDefaults);
+  const score = useGameStore((s) => s.score);
+  const depth = useGameStore((s) => s.depth);
+  const muted = useAudioSettings((s) => s.muted);
+  const root = useRef<HTMLDivElement>(null);
 
-  const handleResume = useCallback(() => {
-    setPaused(false);
-  }, [setPaused]);
-
-  useGamepadButton(1, handleResume, !rebindingAction);
-
-  const handleExit = () => {
+  const resume = useCallback(() => setPaused(false), [setPaused]);
+  const exit = () => {
     resetGameState();
     restart();
   };
 
-  const adjustVolume = (delta: number) => {
-    setMusicVolume(Math.round((musicVolume + delta) * 10) / 10);
-  };
-
-  useEffect(() => {
-    if (!rebindingAction) return;
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.code === 'Escape') {
-        setRebinding(null);
-        return;
-      }
-      updateBinding(rebindingAction, e.code);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [rebindingAction]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' && !rebindingAction) {
-        e.preventDefault();
-        handleResume();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [rebindingAction]);
-
-  const currentVol = Math.round(musicVolume * 100);
+  useFocusNav({ root, enabled: view === 'main', onBack: resume, defaultSelector: visitedSettings ? '[data-nav-id="settings"]' : '[data-nav-id="resume"]' });
 
   return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        background: 'rgba(0,0,0,0.8)',
-        backdropFilter: 'blur(8px)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontFamily: FONT,
-        zIndex: 200,
-      }}
-    >
-      <div style={{ textAlign: 'center', minWidth: 320 }}>
-        <h2
-          style={{
-            fontSize: 48,
-            fontWeight: 400,
-            color: '#fff',
-            margin: '0 0 32px 0',
-            letterSpacing: 4,
-            textShadow: '0 0 30px rgba(100,180,255,0.3)',
-          }}
-        >
-          {view === 'main' ? 'PAUSED' : 'OPTIONS'}
-        </h2>
-
-        {view === 'main' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
-            <PauseButton label="Resume" onClick={handleResume} />
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                justifyContent: 'center',
-              }}
-            >
-              <PauseButton
-                label="-"
-                onClick={() => adjustVolume(-0.1)}
-                small
-              />
-              <span
-                style={{
-                  color: '#fff',
-                  fontSize: 16,
-                  minWidth: 120,
-                  textAlign: 'center',
-                }}
-              >
-                Music {isMuted ? 'OFF' : `${currentVol}%`}
-              </span>
-              <PauseButton
-                label="+"
-                onClick={() => adjustVolume(0.1)}
-                small
-              />
-            </div>
-
-            <MuteButton />
-            <PauseButton label="Options" onClick={() => setView('options')} />
-            <PauseButton label="Exit to Menu" onClick={handleExit} danger />
+    <div style={{ position: 'absolute', inset: 0, zIndex: 200 }}>
+      <UIStyles />
+      <div ref={root} className="dd-root" style={{ background: 'rgba(8,5,3,.8)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: view === 'main' ? 'flex' : 'none', alignItems: 'center', justifyContent: 'center', padding: 'max(16px, env(safe-area-inset-top)) 16px', pointerEvents: 'auto' }}>
+        <Panel className="dd-in" style={{ width: '100%', maxWidth: 380, padding: 22, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'stretch' }}>
+          <h2 className="dd-display" style={{ margin: 0, fontSize: 48, textAlign: 'center', lineHeight: 1 }}>Paused</h2>
+          <div style={{ display: 'flex', justifyContent: 'center', gap: 22, fontSize: 15 }} className="dd-dim">
+            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Icon name="star" size={16} style={{ color: UI.gold }} /><Num style={{ color: UI.ink }}>{fmt(score)}</Num></span>
+            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Icon name="depth" size={16} style={{ color: UI.cool }} /><Num style={{ color: UI.ink }}>{fmt(depth)}m</Num></span>
           </div>
-        )}
-
-        {view === 'options' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center' }}>
-            <div
-              style={{
-                fontSize: 14,
-                color: 'rgba(255,255,255,0.5)',
-                marginBottom: 8,
-                letterSpacing: 2,
-              }}
-            >
-              Click a key to rebind, then press the new key
-            </div>
-
-            {bindings.map((b) => (
-              <div
-                key={b.action}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  width: 280,
-                  padding: '8px 0',
-                }}
-              >
-                <span style={{ color: 'rgba(255,255,255,0.7)', fontSize: 16 }}>
-                  {b.label}
-                </span>
-                <button
-                  onClick={() => setRebinding(b.action)}
-                  style={{
-                    background:
-                      rebindingAction === b.action
-                        ? 'rgba(100,180,255,0.3)'
-                        : 'rgba(255,255,255,0.1)',
-                    border:
-                      rebindingAction === b.action
-                        ? '1px solid rgba(100,180,255,0.6)'
-                        : '1px solid rgba(255,255,255,0.2)',
-                    borderRadius: 8,
-                    padding: '8px 20px',
-                    color: '#fff',
-                    fontSize: 16,
-                    fontFamily: FONT,
-                    cursor: 'pointer',
-                    minWidth: 80,
-                    textAlign: 'center',
-                    transition: 'all 0.2s',
-                    animation:
-                      rebindingAction === b.action
-                        ? 'pulse 1s infinite'
-                        : 'none',
-                  }}
-                >
-                  {rebindingAction === b.action
-                    ? '...'
-                    : b.keys.map(getKeyLabel).join(' / ')}
-                </button>
-              </div>
-            ))}
-
-            <div style={{ marginTop: 12, display: 'flex', gap: 12 }}>
-              <PauseButton label="Reset Defaults" onClick={resetDefaults} small />
-              <PauseButton label="Back" onClick={() => { setRebinding(null); setView('main'); }} small />
-            </div>
+          <Button variant="primary" block navId="resume" isDefault sfx="back" onClick={resume}><Icon name="play" size={22} /> Resume</Button>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <Button block navId="settings" onClick={() => { setVisited(true); setView('settings'); }} style={{ flex: 1 }}><Icon name="settings" size={20} /> Settings</Button>
+            <IconButton icon={muted ? 'soundOff' : 'sound'} label={muted ? 'Unmute sound' : 'Mute sound'} aria-pressed={muted} onClick={toggleMuted} navId="mute" sfx="none" variant="ghost" size={24} />
           </div>
-        )}
+          <Button block variant="danger" navId="exit" onClick={exit}><Icon name="menu" size={20} /> Exit to menu</Button>
+          <div className="dd-label" style={{ textAlign: 'center', opacity: .85 }}>Esc / B resume</div>
+        </Panel>
       </div>
-
-      <style>{`
-        @keyframes pulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.5; }
-        }
-      `}</style>
+      {view === 'settings' && <SettingsScreen inGame onBack={() => setView('main')} />}
     </div>
-  );
-}
-
-function PauseButton({
-  label,
-  onClick,
-  danger,
-  small,
-}: {
-  label: string;
-  onClick: () => void;
-  danger?: boolean;
-  small?: boolean;
-}) {
-  const bgBase = danger
-    ? 'rgba(255,80,80,0.15)'
-    : 'rgba(100,180,255,0.12)';
-  const bgHover = danger
-    ? 'rgba(255,80,80,0.3)'
-    : 'rgba(100,180,255,0.25)';
-  const borderColor = danger
-    ? 'rgba(255,80,80,0.35)'
-    : 'rgba(100,180,255,0.3)';
-
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        background: bgBase,
-        border: `1px solid ${borderColor}`,
-        borderRadius: small ? 8 : 12,
-        padding: small ? '8px 20px' : '12px 48px',
-        color: '#fff',
-        fontSize: small ? 14 : 18,
-        fontWeight: 400,
-        cursor: 'pointer',
-        letterSpacing: 2,
-        textTransform: 'uppercase',
-        transition: 'all 0.2s',
-        fontFamily: "'Pirata One', 'Inter', sans-serif",
-        pointerEvents: 'auto',
-      }}
-      onMouseEnter={(e) => {
-        (e.target as HTMLElement).style.background = bgHover;
-        (e.target as HTMLElement).style.transform = 'scale(1.05)';
-      }}
-      onMouseLeave={(e) => {
-        (e.target as HTMLElement).style.background = bgBase;
-        (e.target as HTMLElement).style.transform = 'scale(1)';
-      }}
-    >
-      {label}
-    </button>
   );
 }

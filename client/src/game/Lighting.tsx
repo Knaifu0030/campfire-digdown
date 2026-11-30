@@ -25,7 +25,7 @@ export default function Lighting() {
   const blend = useMemo(() => createBiomeBlend(), []);
   const shadows = getQuality() === 'high';
 
-  useFrame((_state, delta) => {
+  useFrame((state, delta) => {
     const store = useGameStore.getState();
     if (store.phase !== 'playing' && store.phase !== 'gameover') return;
 
@@ -40,8 +40,10 @@ export default function Lighting() {
     if (scene.fog) {
       const fog = scene.fog as THREE.Fog;
       fog.color.copy(b.fog);
-      fog.near = b.fogNear;
-      fog.far = b.fogFar;
+      // fog distances were tuned for a camera 14 units away; keep them relative to the actual (aspect-dependent) distance
+      const camOff = state.camera.position.z - 14;
+      fog.near = b.fogNear + camOff;
+      fog.far = b.fogFar + camOff;
     }
 
     if (ambientRef.current) {

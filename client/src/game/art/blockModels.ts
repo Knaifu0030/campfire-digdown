@@ -190,7 +190,7 @@ function lava(variant: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   // glowing core seen through the seams
   const core = new THREE.BoxGeometry(1.08, 1.08, 0.5);
-  parts.push(finish(core, { color: OBJECT.lavaCore, hi: 1.0, lo: 1.0, glow: 1 }));
+  parts.push(finish(core, { color: OBJECT.lavaGlow, hi: 1.0, lo: 1.0, glow: 1 }));
   // dark crust plates (frustums) with gaps
   const cells: [number, number, number, number][] = [
     [-0.28, 0.28, 0.46, 0.46],
@@ -232,7 +232,7 @@ export function buildBlockModels(): BlockModels {
     },
     hard: {
       geos: range(4, (v) => boulder(v, { color: '#ffffff', rim: 1, round: 0.1, jit: 0.09, spikes: true })),
-      material: (() => { const m = makeArtMaterial({ roughness: 0.55, metalness: 0.15, rim: true }); m.art.uRimK.value = 0.33; return m; })(),
+      material: (() => { const m = makeArtMaterial({ roughness: 0.55, metalness: 0.15, rim: true }); m.art.uRimK.value = 0.5; return m; })(),
     },
     cracked: {
       geos: range(4, crackedRock),
@@ -248,7 +248,7 @@ export function buildBlockModels(): BlockModels {
     },
     lava: {
       geos: range(2, lava),
-      material: makeArtMaterial({ roughness: 0.9, metalness: 0, emit: 0.03, glow: 1.35 }),
+      material: makeArtMaterial({ roughness: 0.9, metalness: 0, emit: 0.03, glow: 1.15 }),
     },
   };
 }

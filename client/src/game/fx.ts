@@ -1,211 +1,82 @@
 /**
- * View-only effect state: particles and camera shake. Not part of the
- * simulation; visual randomness here may use Math.random.
+ * View-only effect state shared between the feel director, camera, screen
+ * overlay and post-processing: screen-shake trauma, camera punch/zoom, FOV
+ * kick and full-screen flashes. Not part of the simulation (visual randomness
+ * may use Math.random). Particles live in ./vfx.ts.
  */
-import { getLaneX, getRowY } from './constants';
+import { resetTimeScale } from './timeScale';
+import { getShakeScale, isReducedMotion } from './art/motionPrefs';
 
-export interface ParticleData {
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  life: number;
-  maxLife: number;
-  color: [number, number, number];
-  size: number;
+/** Trauma-based shake: shake amount = trauma^2 (see FollowCamera). */
+export const camFx = {
+  /** 0..1, decays linearly in real time. */
+  trauma: 0,
+  /** Camera push-in (fraction of the distance removed), eased to zoomTarget. */
+  zoom: 0,
+  zoomTarget: 0,
+  /** Seconds before zoomTarget relaxes back to 0 (Infinity = stay until reset). */
+  zoomHold: 0,
+  /** Speed/dash kick 0..1 (FOV + pull-back). Target is derived per frame from the sim. */
+  kick: 0,
+};
+
+export function addTrauma(v: number): void {
+  const s = getShakeScale();
+  if (s <= 0) return;
+  camFx.trauma = Math.min(1, camFx.trauma + v);
 }
 
-const MAX_PARTICLES_STORED = 800;
-
-export const particles: ParticleData[] = [];
-
-function pushParticle(p: Omit<ParticleData, 'maxLife'>) {
-  if (particles.length >= MAX_PARTICLES_STORED) particles.shift();
-  particles.push({ ...p, maxLife: p.life });
+export function punchZoom(amount: number, holdSec: number): void {
+  if (isReducedMotion()) return;
+  camFx.zoomTarget = amount;
+  camFx.zoomHold = holdSec;
 }
 
-export const cameraShake = { intensity: 0 };
+/** Full-screen colour flash (drawn by <ScreenFx/>). Linear rgb, alpha 0..1. */
+export const flash = { r: 1, g: 1, b: 1, a: 0, decay: 3 };
 
-export function triggerCameraShake(intensity: number) {
-  cameraShake.intensity = Math.max(cameraShake.intensity, intensity);
+export function triggerFlash(r: number, g: number, b: number, a: number, decayPerSec = 3): void {
+  if (isReducedMotion()) return;
+  if (a < flash.a * 0.6) return;
+  flash.r = r; flash.g = g; flash.b = b;
+  flash.a = Math.max(flash.a, a);
+  flash.decay = decayPerSec;
 }
 
-export function updateCameraShake(delta: number) {
-  cameraShake.intensity *= Math.max(0, 1 - delta * 6);
-  if (cameraShake.intensity < 0.01) cameraShake.intensity = 0;
+/** Biome arrival sweep: 0..1 progress (-1 = idle) and the accent colour. */
+export const sweep = { t: -1, r: 1, g: 1, b: 1, dur: 1.5 };
+
+export function triggerSweep(r: number, g: number, b: number, dur = 1.5): void {
+  if (isReducedMotion()) return;
+  sweep.t = 0; sweep.r = r; sweep.g = g; sweep.b = b; sweep.dur = dur;
 }
 
-export function resetFx() {
-  particles.length = 0;
-  cameraShake.intensity = 0;
-}
+/** Bumped by resetFx so pooled view systems clear themselves at run start. */
+export const fxGeneration = { n: 0 };
 
-export function spawnBlockParticles(
-  lane: number,
-  row: number,
-  color: readonly [number, number, number],
-  count = 12,
-  speed = 3.5,
-) {
-  const x = getLaneX(lane);
-  const y = getRowY(row);
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + Math.random() * 0.5;
-    const spd = speed * 0.6 + Math.random() * speed;
-    pushParticle({
-      x: x + (Math.random() - 0.5) * 0.3,
-      y: y + (Math.random() - 0.5) * 0.2,
-      z: (Math.random() - 0.5) * 0.3,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd * 0.8 + 1.5,
-      vz: (Math.random() - 0.5) * spd * 0.5,
-      life: 0.3 + Math.random() * 0.35,
-      color: [
-        Math.min(1, Math.max(0, color[0] + (Math.random() - 0.5) * 0.15)),
-        Math.min(1, Math.max(0, color[1] + (Math.random() - 0.5) * 0.15)),
-        Math.min(1, Math.max(0, color[2] + (Math.random() - 0.5) * 0.15)),
-      ],
-      size: 0.05 + Math.random() * 0.08,
-    });
+export function stepFx(realDt: number): void {
+  const dt = Math.min(realDt, 0.05);
+  camFx.trauma = Math.max(0, camFx.trauma - dt * 1.35);
+  if (camFx.zoomHold > 0 && Number.isFinite(camFx.zoomHold)) {
+    camFx.zoomHold -= dt;
+    if (camFx.zoomHold <= 0) camFx.zoomTarget = 0;
+  }
+  camFx.zoom += (camFx.zoomTarget - camFx.zoom) * Math.min(1, 9 * dt);
+  flash.a = Math.max(0, flash.a - flash.decay * dt);
+  if (sweep.t >= 0) {
+    sweep.t += dt / sweep.dur;
+    if (sweep.t > 1) sweep.t = -1;
   }
 }
 
-export function spawnGemSparkles(lane: number, row: number) {
-  const x = getLaneX(lane);
-  const y = getRowY(row);
-  for (let i = 0; i < 16; i++) {
-    const angle = (i / 16) * Math.PI * 2;
-    const spd = 2 + Math.random() * 4;
-    pushParticle({
-      x: x + (Math.random() - 0.5) * 0.2,
-      y: y + (Math.random() - 0.5) * 0.2,
-      z: (Math.random() - 0.5) * 0.4,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd + 2,
-      vz: (Math.random() - 0.5) * spd * 0.6,
-      life: 0.4 + Math.random() * 0.3,
-      color: [1.0, 0.85 + Math.random() * 0.15, 0.1 + Math.random() * 0.3],
-      size: 0.03 + Math.random() * 0.05,
-    });
-  }
-}
-
-export function spawnDashTrail(x: number, y: number) {
-  for (let i = 0; i < 3; i++) {
-    pushParticle({
-      x: x + (Math.random() - 0.5) * 0.4,
-      y: y + 0.3 + Math.random() * 0.5,
-      z: (Math.random() - 0.5) * 0.3,
-      vx: (Math.random() - 0.5) * 1.5,
-      vy: 2 + Math.random() * 2,
-      vz: (Math.random() - 0.5) * 0.8,
-      life: 0.15 + Math.random() * 0.12,
-      color: [0.3 + Math.random() * 0.2, 0.7 + Math.random() * 0.3, 1.0],
-      size: 0.04 + Math.random() * 0.04,
-    });
-  }
-}
-
-export function spawnDeathParticles(x: number, y: number) {
-  for (let i = 0; i < 30; i++) {
-    const angle = (i / 30) * Math.PI * 2;
-    const spd = 3 + Math.random() * 5;
-    pushParticle({
-      x,
-      y,
-      z: 0,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd,
-      vz: (Math.random() - 0.5) * 4,
-      life: 0.5 + Math.random() * 0.5,
-      color: [0.8 + Math.random() * 0.2, 0.1 + Math.random() * 0.2, 0.0],
-      size: 0.06 + Math.random() * 0.1,
-    });
-  }
-}
-
-/** Big fiery burst for a TNT blast (warm colours, wide spread). */
-export function spawnExplosion(lane: number, row: number) {
-  const x = getLaneX(lane);
-  const y = getRowY(row);
-  for (let i = 0; i < 56; i++) {
-    const angle = (i / 56) * Math.PI * 2 + Math.random() * 0.3;
-    const spd = 3 + Math.random() * 8;
-    const hot = Math.random();
-    pushParticle({
-      x: x + (Math.random() - 0.5) * 0.6,
-      y: y + (Math.random() - 0.5) * 0.6,
-      z: (Math.random() - 0.5) * 0.6,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd * 0.9 + 1,
-      vz: (Math.random() - 0.5) * spd * 0.8,
-      life: 0.4 + Math.random() * 0.5,
-      color: [1.0, 0.25 + hot * 0.65, hot > 0.8 ? 0.5 : 0.05],
-      size: 0.07 + Math.random() * 0.14,
-    });
-  }
-}
-
-/** Icy-blue shards for smashed cracked rock. */
-export function spawnCrackedSmash(lane: number, row: number) {
-  const x = getLaneX(lane);
-  const y = getRowY(row);
-  for (let i = 0; i < 26; i++) {
-    const angle = (i / 26) * Math.PI * 2 + Math.random() * 0.4;
-    const spd = 3 + Math.random() * 5;
-    const bright = 0.6 + Math.random() * 0.4;
-    pushParticle({
-      x: x + (Math.random() - 0.5) * 0.5,
-      y: y + (Math.random() - 0.5) * 0.5,
-      z: (Math.random() - 0.5) * 0.4,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd + 1.5,
-      vz: (Math.random() - 0.5) * spd * 0.6,
-      life: 0.35 + Math.random() * 0.4,
-      color: [0.55 * bright, 0.8 * bright, 1.0 * bright],
-      size: 0.05 + Math.random() * 0.1,
-    });
-  }
-}
-
-/** Orange embers when lava is touched or dashed through. */
-export function spawnLavaSplash(lane: number, row: number) {
-  const x = getLaneX(lane);
-  const y = getRowY(row);
-  for (let i = 0; i < 18; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const spd = 2 + Math.random() * 4;
-    pushParticle({
-      x: x + (Math.random() - 0.5) * 0.5,
-      y: y + (Math.random() - 0.5) * 0.4,
-      z: (Math.random() - 0.5) * 0.4,
-      vx: Math.cos(angle) * spd,
-      vy: Math.abs(Math.sin(angle)) * spd + 2,
-      vz: (Math.random() - 0.5) * 2,
-      life: 0.4 + Math.random() * 0.4,
-      color: [1.0, 0.35 + Math.random() * 0.3, 0.05],
-      size: 0.05 + Math.random() * 0.07,
-    });
-  }
-}
-
-/** Small white-cyan spark for a near miss, at the player's side. */
-export function spawnNearMissSpark(x: number, y: number) {
-  for (let i = 0; i < 8; i++) {
-    const angle = Math.random() * Math.PI * 2;
-    const spd = 1.5 + Math.random() * 3;
-    pushParticle({
-      x: x + (Math.random() - 0.5) * 0.3,
-      y: y + (Math.random() - 0.5) * 0.3,
-      z: 0.3,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd + 1,
-      vz: Math.random() * 1.5,
-      life: 0.2 + Math.random() * 0.2,
-      color: [0.9, 1.0, 1.0],
-      size: 0.03 + Math.random() * 0.04,
-    });
-  }
+export function resetFx(): void {
+  camFx.trauma = 0;
+  camFx.zoom = 0;
+  camFx.zoomTarget = 0;
+  camFx.zoomHold = 0;
+  camFx.kick = 0;
+  flash.a = 0;
+  sweep.t = -1;
+  fxGeneration.n++;
+  resetTimeScale();
 }

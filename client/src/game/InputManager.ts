@@ -1,4 +1,5 @@
 import { useControlsStore } from './useControlsStore';
+import { tick, impact } from './ui/haptics';
 
 const GAMEPAD_DEADZONE = 0.15;
 const ANALOG_LANE_THRESHOLD = 0.5;
@@ -16,10 +17,14 @@ type InputSource = 'keyboard' | 'gamepad' | 'touch';
 const keyboardState: Record<string, boolean> = {};
 const prevKeyboardState: Record<string, boolean> = {};
 
-const joystickState = {
-  moveX: 0,
-  active: false,
-};
+/**
+ * Touch input is an ordered queue of lane moves (one dequeued per poll, spaced by MIN_TOUCH_GAP_MS so two
+ * quick opposite taps never land in the same sim step and cancel) plus latched dash / pause presses.
+ */
+const touchQueue: (-1 | 1)[] = [];
+const MAX_TOUCH_QUEUE = 6;
+const MIN_TOUCH_GAP_MS = 10;
+let lastTouchMoveAt = -1e9;
 
 const touchButtons = {
   dashPressed: false,
@@ -38,13 +43,14 @@ let isMobileDevice = false;
 let initialized = false;
 let gamepadConnected = false;
 
+/** True on touch-first devices (coarse primary pointer, or touch events without a fine pointer). */
 function detectMobile(): boolean {
   if (typeof window === 'undefined') return false;
-  return (
-    'ontouchstart' in window ||
-    navigator.maxTouchPoints > 0 ||
-    window.innerWidth <= 900
-  );
+  try {
+    if (window.matchMedia?.('(pointer: coarse)').matches) return true;
+    if (window.matchMedia?.('(any-pointer: fine)').matches) return false;
+  } catch { /* fall through */ }
+  return 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 }
 
 function onKeyDown(e: KeyboardEvent) {
@@ -91,10 +97,18 @@ export function cleanupInputManager() {
   document.removeEventListener('touchmove', preventTouchScroll);
 }
 
-export function setJoystickInput(moveX: number, active: boolean) {
-  joystickState.moveX = moveX;
-  joystickState.active = active;
-  if (active) activeSource = 'touch';
+/** Queue a lane change from a touch control (-1 left, +1 right). Never dropped unless the queue is flooded. */
+export function queueTouchMove(dir: -1 | 1) {
+  if (touchQueue.length >= MAX_TOUCH_QUEUE) touchQueue.shift();
+  touchQueue.push(dir);
+  activeSource = 'touch';
+}
+
+/** Drop any queued touch presses (controls hidden, run restarted). */
+export function resetTouchInput() {
+  touchQueue.length = 0;
+  touchButtons.dashPressed = false;
+  touchButtons.pausePressed = false;
 }
 
 export function triggerTouchDash() {
@@ -112,7 +126,12 @@ export function getActiveSource(): InputSource {
 }
 
 export function isMobile(): boolean {
-  return isMobileDevice;
+  return initialized ? isMobileDevice : detectMobile();
+}
+
+/** Vibration for touch controls (kind: lane tick or dash thump). Delegates to ui/haptics. */
+export function haptic(kind: 'tick' | 'dash') {
+  if (kind === 'dash') impact(); else tick();
 }
 
 function isKeyEdge(code: string): boolean {
@@ -191,43 +210,15 @@ function getGamepadInput(): InputState | null {
   };
 }
 
-let touchRepeatTimer = 0;
-let touchRepeatDir = 0;
-const TOUCH_REPEAT_INITIAL = 0.22;
-const TOUCH_REPEAT_FAST = 0.1;
-let touchFirstRepeatDone = false;
-let lastPollTime = 0;
-
 function getTouchInput(): InputState {
   let moveLeft = false;
   let moveRight = false;
-  const strength = Math.abs(joystickState.moveX);
-
-  const dir = joystickState.active
-    ? (joystickState.moveX < -0.3 ? -1 : joystickState.moveX > 0.3 ? 1 : 0)
-    : 0;
-
   const now = performance.now();
-  const dt = lastPollTime ? (now - lastPollTime) / 1000 : 0.016;
-
-  if (dir !== 0 && dir !== touchRepeatDir) {
+  if (touchQueue.length > 0 && now - lastTouchMoveAt >= MIN_TOUCH_GAP_MS) {
+    const dir = touchQueue.shift();
     if (dir === -1) moveLeft = true;
     else moveRight = true;
-    touchRepeatDir = dir;
-    touchRepeatTimer = TOUCH_REPEAT_INITIAL;
-    touchFirstRepeatDone = false;
-  } else if (dir !== 0 && dir === touchRepeatDir) {
-    touchRepeatTimer -= dt;
-    if (touchRepeatTimer <= 0) {
-      if (dir === -1) moveLeft = true;
-      else moveRight = true;
-      touchRepeatTimer = touchFirstRepeatDone ? TOUCH_REPEAT_FAST : TOUCH_REPEAT_INITIAL;
-      touchFirstRepeatDone = true;
-    }
-  } else {
-    touchRepeatDir = 0;
-    touchRepeatTimer = 0;
-    touchFirstRepeatDone = false;
+    lastTouchMoveAt = now;
   }
 
   const dash = touchButtons.dashPressed;
@@ -235,18 +226,10 @@ function getTouchInput(): InputState {
   touchButtons.dashPressed = false;
   touchButtons.pausePressed = false;
 
-  return {
-    moveLeft,
-    moveRight,
-    moveStrength: strength,
-    dash,
-    pause,
-  };
+  return { moveLeft, moveRight, moveStrength: moveLeft || moveRight ? 1 : 0, dash, pause };
 }
 
 export function pollInput(): InputState {
-  const now = performance.now();
-
   const gpInput = getGamepadInput();
   const kbInput = getKeyboardInput();
 
@@ -256,13 +239,12 @@ export function pollInput(): InputState {
 
   if (activeSource === 'gamepad' && gpInput) {
     result = gpInput;
-  } else if (activeSource === 'touch' && isMobileDevice) {
+  } else if (activeSource === 'touch') {
     result = getTouchInput();
   } else {
     result = kbInput;
   }
 
-  lastPollTime = now;
   return result;
 }
 

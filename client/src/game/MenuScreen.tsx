@@ -2,16 +2,27 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useGameStore } from './useGameStore';
 import { startRun } from './session';
 import { startMusic, toggleMuted, useAudioSettings } from './audio';
-import { dailyDateKey, type RunMode } from './meta';
+import { dailyDateKey, describeMission, missionProgress, type RunMode } from './meta';
 import { UI } from './art/palette';
-import Icon from './ui/icons';
-import { Button, Panel, UIStyles, DISPLAY, fmt } from './ui/kit';
+import Logo from './art/logo';
+import Icon, { type IconName } from './ui/icons';
+import { Button, IconButton, Num, UIStyles, fmt } from './ui/kit';
 import { useFocusNav } from './ui/useFocusNav';
 import UpgradesScreen from './ui/UpgradesScreen';
 import MissionsScreen, { MissionsCompact } from './ui/MissionsPanel';
 import SkinsScreen from './ui/SkinsScreen';
+import SettingsScreen from './ui/SettingsScreen';
 
-type View = 'hub' | 'upgrades' | 'missions' | 'skins';
+type View = 'hub' | 'upgrades' | 'missions' | 'skins' | 'settings';
+
+const HUB_CSS = `
+.hub-col{width:min(92vw,340px);display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:20px;background:rgba(14,9,5,.5);border:1px solid rgba(255,214,150,.18);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 8px 40px rgba(0,0,0,.4)}
+.hub-icons{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.hub-icons .dd-btn{flex-direction:column;gap:2px;padding:6px 2px;min-height:56px;font-size:12px;letter-spacing:.08em}
+.hub-hint{display:none}
+@media (hover:hover) and (pointer:fine){.hub-hint{display:block}}
+@media (max-height:560px){.hub-col{gap:8px;padding:10px}.hub-col .dd-btn--primary{min-height:52px;font-size:24px}}
+`;
 
 export default function MenuScreen() {
   const [view, setView] = useState<View>('hub');
@@ -43,14 +54,23 @@ export default function MenuScreen() {
   return (
     <div style={{ position: 'absolute', inset: 0, zIndex: 100, opacity: visible ? fade : 0, transition: 'opacity 0.5s ease', pointerEvents: 'none' }}>
       <UIStyles />
-      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'linear-gradient(180deg, rgba(10,8,6,0.75) 0%, rgba(10,8,6,0.25) 38%, rgba(10,8,6,0.45) 70%, rgba(10,8,6,0.85) 100%)' }} />
+      <style>{HUB_CSS}</style>
+      <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', background: 'linear-gradient(180deg, rgba(10,8,6,0.72) 0%, rgba(10,8,6,0.12) 34%, rgba(10,8,6,0.1) 66%, rgba(10,8,6,0.7) 100%)' }} />
       {view === 'hub' && <Hub onStart={handleStart} onGo={go} focusId={lastView} locked={menuTransition > 0} />}
       {view === 'upgrades' && <UpgradesScreen onBack={back} />}
       {view === 'missions' && <MissionsScreen onBack={back} />}
       {view === 'skins' && <SkinsScreen onBack={back} />}
+      {view === 'settings' && <SettingsScreen onBack={back} />}
     </div>
   );
 }
+
+const ICON_ROW: { id: Exclude<View, 'hub'>; icon: IconName; label: string }[] = [
+  { id: 'upgrades', icon: 'upgrades', label: 'Upgrades' },
+  { id: 'missions', icon: 'missions', label: 'Missions' },
+  { id: 'skins', icon: 'skins', label: 'Skins' },
+  { id: 'settings', icon: 'settings', label: 'Settings' },
+];
 
 function Hub({ onStart, onGo, focusId, locked }: { onStart: (m: RunMode) => void; onGo: (v: View) => void; focusId: View; locked: boolean }) {
   const root = useRef<HTMLDivElement>(null);
@@ -62,47 +82,68 @@ function Hub({ onStart, onGo, focusId, locked }: { onStart: (m: RunMode) => void
 
   return (
     <div ref={root} className="dd-root" style={{ pointerEvents: locked ? 'none' : 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-      <div style={{ position: 'absolute', top: 12, right: 12, zIndex: 3 }}>
-        <Button small variant="ghost" onClick={toggleMuted} navId="mute" aria-label={muted ? 'Unmute sound' : 'Mute sound'} aria-pressed={muted} style={{ minWidth: 44, padding: '8px 12px' }}>
-          <Icon name={muted ? 'soundOff' : 'sound'} size={22} />
-        </Button>
+      <div style={{ position: 'absolute', top: 'max(10px, env(safe-area-inset-top))', left: 'max(12px, env(safe-area-inset-left))', zIndex: 3 }}>
+        <span className="dd-chip dd-chip--gem" data-testid="gem-bank" aria-label={`Gem bank ${meta.gems}`}><Icon name="gem" size={20} /><Num>{fmt(meta.gems)}</Num></span>
+      </div>
+      <div style={{ position: 'absolute', top: 'max(10px, env(safe-area-inset-top))', right: 'max(12px, env(safe-area-inset-right))', zIndex: 3 }}>
+        <IconButton small variant="ghost" icon={muted ? 'soundOff' : 'sound'} label={muted ? 'Unmute sound' : 'Mute sound'} aria-pressed={muted} onClick={toggleMuted} navId="mute" sfx="none" />
       </div>
 
-      <div style={{ textAlign: 'center', paddingTop: 'clamp(14px, 4vh, 44px)', flex: 'none', padding: '0 16px' }}>
-        <div className="dd-label" style={{ color: 'rgba(255,180,80,.75)', letterSpacing: '.45em', marginTop: 'clamp(8px,3vh,32px)', textShadow: '0 0 20px rgba(255,150,50,.4)' }}>Beneath the Surface</div>
-        <h1 className="dd-display" style={{ fontSize: 'clamp(46px, 11vw, 84px)', margin: '6px 0 0', lineHeight: 1, letterSpacing: '.08em', textShadow: '0 0 60px rgba(255,170,80,.45), 0 4px 20px rgba(0,0,0,.8)' }}>DIG DOWN</h1>
-        <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 14 }}>
-          <span className="dd-chip dd-chip--gem" data-testid="gem-bank" aria-label={`Gem bank ${meta.gems}`}><Icon name="gem" size={20} />{fmt(meta.gems)}</span>
-          <span className="dd-chip" style={{ fontSize: 17 }} title="Best score"><Icon name="trophy" size={18} style={{ color: UI.gold }} />{fmt(meta.bestScore)}</span>
-          <span className="dd-chip" style={{ fontSize: 17 }} title="Best depth"><Icon name="depth" size={18} style={{ color: UI.cool }} />{fmt(meta.bestDepth)}m</span>
+      <div style={{ flex: 'none', textAlign: 'center', padding: 'max(10px, env(safe-area-inset-top)) 16px 0', marginTop: 'clamp(6px, 2.5vh, 26px)' }}>
+        <Logo width="min(84vw, clamp(260px, 38vh, 440px))" title="Dig Down" style={{ display: 'block', margin: '0 auto', filter: 'drop-shadow(0 6px 24px rgba(0,0,0,.7))' }} />
+        <div className="dd-ts" style={{ display: 'flex', gap: 14, justifyContent: 'center', alignItems: 'center', marginTop: 2, fontSize: 14, color: UI.inkDim }}>
+          <span title="Best score" aria-label={`Best score ${meta.bestScore}`} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><Icon name="trophy" size={16} style={{ color: UI.gold }} /><Num style={{ color: UI.ink }}>{fmt(meta.bestScore)}</Num></span>
+          <span title="Best depth" aria-label={`Best depth ${meta.bestDepth} metres`} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><Icon name="depth" size={16} style={{ color: UI.cool }} /><Num style={{ color: UI.ink }}>{fmt(meta.bestDepth)}m</Num></span>
         </div>
       </div>
 
-      <div className="dd-scroll" style={{ flex: 1, minHeight: 0, width: '100%', display: 'flex', justifyContent: 'center', padding: '16px 16px 28px' }}>
-        <div style={{ width: '100%', maxWidth: 860, margin: 'auto 0', display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'stretch', justifyContent: 'center' }}>
-          <div style={{ flex: '1 1 320px', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <Button variant="primary" block navId="play" isDefault onClick={() => onStart('normal')}><Icon name="play" size={24} /> Play</Button>
-            <Button block navId="daily" onClick={() => onStart('daily')} style={{ flexDirection: 'column', gap: 2, padding: '10px 16px' }}>
-              <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}><Icon name="calendar" size={20} style={{ color: UI.cool }} /> Daily Challenge</span>
-              <span style={{ fontFamily: "'Inter',sans-serif", fontSize: 12, letterSpacing: '.04em', textTransform: 'none', color: UI.inkDim }}>
-                {today} · {d.attempts === 0 ? 'Not played yet' : `${d.attempts} attempt${d.attempts === 1 ? '' : 's'} · best ${fmt(d.bestScore)}`}
-              </span>
-            </Button>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-              <Button small block navId="upgrades" onClick={() => onGo('upgrades')} style={{ flexDirection: 'column', gap: 2, padding: '8px 4px', fontSize: 15 }}><Icon name="upgrades" size={22} />Upgrades</Button>
-              <Button small block navId="missions" onClick={() => onGo('missions')} style={{ flexDirection: 'column', gap: 2, padding: '8px 4px', fontSize: 15 }}><Icon name="missions" size={22} />Missions</Button>
-              <Button small block navId="skins" onClick={() => onGo('skins')} style={{ flexDirection: 'column', gap: 2, padding: '8px 4px', fontSize: 15 }}><Icon name="skins" size={22} />Skins</Button>
-            </div>
+      <div style={{ flex: 1, minHeight: 0, width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px 12px 64px' }}>
+        <div className="hub-col">
+          <Button variant="primary" block navId="play" isDefault onClick={() => onStart('normal')}><Icon name="play" size={24} /> Play</Button>
+          <Button block navId="daily" onClick={() => onStart('daily')} style={{ flexDirection: 'column', gap: 2, padding: '8px 12px', minHeight: 56 }}>
+            <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', fontSize: 19 }}><Icon name="calendar" size={19} style={{ color: UI.cool }} /> Daily Challenge</span>
+            <span style={{ fontFamily: "'Inter',sans-serif", fontSize: 12, letterSpacing: '.02em', textTransform: 'none', color: UI.inkDim, fontWeight: 500 }}>
+              <Num style={{ fontWeight: 500, fontSize: 12 }}>{today}</Num> · {d.attempts === 0 ? 'Not played yet' : <><Num style={{ fontWeight: 600, fontSize: 12 }}>{d.attempts}</Num>{` attempt${d.attempts === 1 ? '' : 's'} · best `}<Num style={{ fontWeight: 600, fontSize: 12 }}>{fmt(d.bestScore)}</Num></>}
+            </span>
+          </Button>
+          <div className="hub-icons">
+            {ICON_ROW.map((b) => (
+              <Button key={b.id} small block navId={b.id} onClick={() => onGo(b.id)} aria-label={b.label} title={b.label}>
+                <Icon name={b.icon} size={22} /><span>{b.label}</span>
+              </Button>
+            ))}
           </div>
-          <Panel style={{ flex: '1 1 300px', maxWidth: 420, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="dd-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="target" size={14} style={{ color: UI.ember }} /> Active missions</div>
-            <MissionsCompact missions={meta.missions} />
-          </Panel>
         </div>
       </div>
-      <div className="dd-dim" style={{ fontSize: 11, letterSpacing: '.12em', padding: '0 12px 10px', textAlign: 'center', fontFamily: DISPLAY, opacity: .75 }}>
-        ARROWS / WASD MOVE FOCUS · ENTER SELECT · ESC BACK
+
+      <MissionStrip missions={meta.missions} />
+      <div className="dd-label hub-hint dd-ts" style={{ position: 'absolute', bottom: 6, left: 0, right: 0, textAlign: 'center', opacity: .8, fontSize: 10, pointerEvents: 'none' }}>
+        Arrows / WASD move focus · Enter select · Esc back
       </div>
+    </div>
+  );
+}
+
+/** Slim collapsible missions summary at the bottom edge (keeps the campfire + tool diorama unobstructed). */
+function MissionStrip({ missions }: { missions: ReturnType<typeof useGameStore.getState>['meta']['missions'] }) {
+  const [open, setOpen] = useState(false);
+  const next = missions.reduce((best, m) => (missionProgress(m).fraction > missionProgress(best).fraction ? m : best), missions[0]);
+  if (!next) return null;
+  const p = missionProgress(next);
+  return (
+    <div style={{ position: 'absolute', bottom: 'calc(max(8px, env(safe-area-inset-bottom)) + 14px)', left: '50%', transform: 'translateX(-50%)', width: 'min(92vw, 440px)', zIndex: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
+      {open && (
+        <div className="dd-panel dd-in" style={{ padding: 14 }} id="hub-missions">
+          <MissionsCompact missions={missions} />
+        </div>
+      )}
+      <Button small block variant="ghost" navId="strip" aria-expanded={open} aria-controls="hub-missions" sfx="select" onClick={() => setOpen((o) => !o)}
+        style={{ justifyContent: 'flex-start', gap: 8, minHeight: 44, padding: '6px 12px', textTransform: 'none', letterSpacing: 0, fontFamily: "'Inter',sans-serif", fontSize: 13, fontWeight: 600, background: 'rgba(14,9,5,.62)' }}>
+        <Icon name="target" size={16} style={{ color: UI.ember }} />
+        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}>{describeMission(next)}</span>
+        <Num style={{ fontSize: 13, color: UI.inkDim }}>{fmt(Math.min(p.current, p.target))}/{fmt(p.target)}</Num>
+        <Icon name={open ? 'chevronDown' : 'chevronUp'} size={18} />
+      </Button>
     </div>
   );
 }

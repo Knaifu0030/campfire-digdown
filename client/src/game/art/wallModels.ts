@@ -161,6 +161,6 @@ export function buildProps(): Record<PropKind, PropModel> {
     spike: { geo: spike(), material: makeArtMaterial({ roughness: 0.9 }) },
     // unlit: pure emissive colour so lighting/specular can not wash it towards white
     vent: { geo: vent(), material: new THREE.MeshBasicMaterial({ vertexColors: true }) },
-    crystal: { geo: crystal(), material: makeArtMaterial({ roughness: 0.25, metalness: 0.2, emit: 0.5 }) },
+    crystal: { geo: crystal(), material: makeArtMaterial({ roughness: 0.5, metalness: 0.05, emit: 0.3 }) },
   };
 }
