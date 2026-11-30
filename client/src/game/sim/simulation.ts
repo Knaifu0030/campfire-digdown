@@ -15,7 +15,8 @@
  * They are copied to `state.modifiers` (identity when omitted, which is
  * bit-identical to the unmodified game). The sim applies: powerup duration
  * bonuses, dash cooldown reduction, combo window bonus, a head-start shield
- * and revives. `powerupWeightMult` is only exposed for the level generator;
+ * and revives. `powerupWeightMult` is pushed into the world generator
+ * (WorldGenerator.powerupMult) before every generation pass;
  * `gemValueMult` is applied by the meta layer when banking.
  *
  * Revive rule: on a lethal contact (rock, cracked rock, or lava heat reaching
@@ -78,7 +79,7 @@ import {
 } from '../constants';
 import { BlockGrid, type BlockCell } from './grid';
 import { Rng, deriveSeed, seedFromString } from './rng';
-import { generateRow } from './worldGen';
+import { generateRow, generatorFor } from './worldGen';
 import type { SimEvent, PowerupKind, GemSource, ScoreReason, DeathCause } from './events';
 import { IDENTITY_MODIFIERS, type RunModifiers } from './modifiers';
 
@@ -757,6 +758,8 @@ function resolveCell(state: SimState, lane: number, row: number): boolean {
 
 function generateAhead(state: SimState, currentRow: number): void {
   const target = currentRow + GENERATE_AHEAD;
+  // Lucky Dig: the generator scales its powerup rate by the run modifier (1 = bit-identical).
+  generatorFor(state.rng.world).powerupMult = state.modifiers.powerupWeightMult;
   while (state.generatedUpToRow < target) {
     state.generatedUpToRow++;
     generateRow(state.grid, state.generatedUpToRow, state.worldEvent.active, state.rng.world);

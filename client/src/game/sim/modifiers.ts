@@ -11,7 +11,7 @@
  * Who reads what:
  *   - sim/simulation.ts: the duration bonuses, dashCooldownReduction,
  *     comboWindowBonus, startShield, revives.
- *   - level generator (not wired yet): powerupWeightMult.
+ *   - level generator (via sim/simulation.ts generateAhead): powerupWeightMult.
  *   - run end / banking (meta layer): gemValueMult. The sim never applies it.
  */
 export interface RunModifiers {

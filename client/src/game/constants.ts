@@ -1,3 +1,5 @@
+import { getBiomeBlend } from './art/biome';
+
 export const LANE_COUNT = 7;
 export const LANE_SPACING = 1.3;
 export const BLOCK_SIZE = 1.1;
@@ -129,110 +131,27 @@ export interface LayerColors {
   emissiveIntensity: number;
 }
 
-export const LAYER_CONFIGS: LayerColors[] = [
-  {
-    background: [0.18, 0.12, 0.08],
-    fog: [0.15, 0.1, 0.07],
-    fogNear: 8,
-    fogFar: 30,
-    ambient: [1.0, 0.9, 0.7],
-    ambientIntensity: 0.6,
-    directional: [1.0, 0.95, 0.8],
-    softBlock: [0.55, 0.35, 0.18],
-    hardBlock: [0.3, 0.22, 0.12],
-    wallColor: [0.25, 0.18, 0.1],
-    emissive: [0.0, 0.0, 0.0],
-    emissiveIntensity: 0,
-  },
-  {
-    background: [0.06, 0.07, 0.12],
-    fog: [0.05, 0.06, 0.1],
-    fogNear: 6,
-    fogFar: 25,
-    ambient: [0.4, 0.5, 0.8],
-    ambientIntensity: 0.4,
-    directional: [0.5, 0.6, 0.9],
-    softBlock: [0.38, 0.38, 0.45],
-    hardBlock: [0.18, 0.18, 0.25],
-    wallColor: [0.12, 0.13, 0.2],
-    emissive: [0.0, 0.0, 0.0],
-    emissiveIntensity: 0,
-  },
-  {
-    background: [0.15, 0.03, 0.02],
-    fog: [0.18, 0.04, 0.02],
-    fogNear: 5,
-    fogFar: 22,
-    ambient: [1.0, 0.35, 0.1],
-    ambientIntensity: 0.5,
-    directional: [1.0, 0.45, 0.15],
-    softBlock: [0.55, 0.18, 0.06],
-    hardBlock: [0.22, 0.06, 0.03],
-    wallColor: [0.3, 0.06, 0.02],
-    emissive: [1.0, 0.3, 0.0],
-    emissiveIntensity: 0.15,
-  },
-  {
-    background: [0.02, 0.02, 0.08],
-    fog: [0.02, 0.01, 0.06],
-    fogNear: 5,
-    fogFar: 24,
-    ambient: [0.3, 0.4, 1.0],
-    ambientIntensity: 0.5,
-    directional: [0.4, 0.3, 1.0],
-    softBlock: [0.15, 0.3, 0.55],
-    hardBlock: [0.08, 0.1, 0.28],
-    wallColor: [0.04, 0.06, 0.18],
-    emissive: [0.2, 0.4, 1.0],
-    emissiveIntensity: 0.3,
-  },
-];
+const rgb = (c: { r: number; g: number; b: number }): [number, number, number] => [c.r, c.g, c.b];
 
-function lerpVal(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function lerpColor(
-  a: [number, number, number],
-  b: [number, number, number],
-  t: number,
-): [number, number, number] {
-  return [lerpVal(a[0], b[0], t), lerpVal(a[1], b[1], t), lerpVal(a[2], b[2], t)];
-}
-
+/**
+ * Palette-driven layer colours (linear RGB) for a depth, derived from the biome
+ * blend in art/palette.ts. Allocates; use getBiomeBlend() directly in per-frame code.
+ */
 export function getLayerColors(depth: number): LayerColors {
-  let index: number;
-  let t: number;
-
-  if (depth < 100) {
-    index = 0;
-    t = depth / 100;
-  } else if (depth < 300) {
-    index = 1;
-    t = (depth - 100) / 200;
-  } else if (depth < 600) {
-    index = 2;
-    t = (depth - 300) / 300;
-  } else {
-    return LAYER_CONFIGS[3];
-  }
-
-  const cur = LAYER_CONFIGS[index];
-  const nxt = LAYER_CONFIGS[Math.min(index + 1, 3)];
-
+  const b = getBiomeBlend(depth);
   return {
-    background: lerpColor(cur.background, nxt.background, t),
-    fog: lerpColor(cur.fog, nxt.fog, t),
-    fogNear: lerpVal(cur.fogNear, nxt.fogNear, t),
-    fogFar: lerpVal(cur.fogFar, nxt.fogFar, t),
-    ambient: lerpColor(cur.ambient, nxt.ambient, t),
-    ambientIntensity: lerpVal(cur.ambientIntensity, nxt.ambientIntensity, t),
-    directional: lerpColor(cur.directional, nxt.directional, t),
-    softBlock: lerpColor(cur.softBlock, nxt.softBlock, t),
-    hardBlock: lerpColor(cur.hardBlock, nxt.hardBlock, t),
-    wallColor: lerpColor(cur.wallColor, nxt.wallColor, t),
-    emissive: lerpColor(cur.emissive, nxt.emissive, t),
-    emissiveIntensity: lerpVal(cur.emissiveIntensity, nxt.emissiveIntensity, t),
+    background: rgb(b.background),
+    fog: rgb(b.fog),
+    fogNear: b.fogNear,
+    fogFar: b.fogFar,
+    ambient: rgb(b.ambient),
+    ambientIntensity: b.ambientIntensity,
+    directional: rgb(b.key),
+    softBlock: rgb(b.soft),
+    hardBlock: rgb(b.hard),
+    wallColor: rgb(b.wall),
+    emissive: rgb(b.accent),
+    emissiveIntensity: 0,
   };
 }
 

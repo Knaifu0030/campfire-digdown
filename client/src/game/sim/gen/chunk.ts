@@ -77,6 +77,8 @@ export class Chunk {
   rowsSinceDash = 0;
   /** Rows since the last powerup, at chunk start. */
   rowsSincePowerup = 0;
+  /** Powerup spawn multiplier (RunModifiers.powerupWeightMult); 1 = unchanged. */
+  powerupMult = 1;
   /** Absolute row of the last powerup this chunk placed, or -1. */
   powerupRow = -1;
   patternIndex = -1;

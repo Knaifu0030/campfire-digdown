@@ -4,11 +4,18 @@ import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { LANE_COUNT, LANE_SPACING, BLOCK_SIZE, getLaneX } from './constants';
 import { useGameStore } from './useGameStore';
+import Turntable, { turntableSkin } from './art/tools/Turntable';
 
 const MENU_BLOCK_ROWS = 8;
 const DIG_DEPTH = 12;
 
 export default function MenuScene3D() {
+  const tt = turntableSkin();
+  if (tt) return <Turntable skin={tt} />;
+  return <MenuSceneInner />;
+}
+
+function MenuSceneInner() {
   const shovelRef = useRef<THREE.Group>(null);
   const cameraRef = useRef({ y: 0 });
   const { scene: shovelScene } = useGLTF('/models/shovel.glb');

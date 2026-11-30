@@ -647,7 +647,9 @@ const powerupAlcove: PatternDef = {
   grit: 0.12,
   minRow: GEN_POWERUP_MIN_ROW,
   weight: (c) =>
-    c.rowsSincePowerup < GEN_POWERUP_SOFT_GAP ? 0 : 0.6 + (c.rowsSincePowerup - GEN_POWERUP_SOFT_GAP) / 15,
+    c.rowsSincePowerup * c.powerupMult < GEN_POWERUP_SOFT_GAP
+      ? 0
+      : c.powerupMult * (0.6 + (c.rowsSincePowerup * c.powerupMult - GEN_POWERUP_SOFT_GAP) / 15),
   build(c) {
     const rng = c.rng;
     c.orient(); // alcove on lane 0, wall on lane 1

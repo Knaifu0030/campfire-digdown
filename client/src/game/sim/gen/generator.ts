@@ -10,6 +10,8 @@ const B = BlockType;
 const L = LANE_COUNT;
 const START_LANE = Math.floor(L / 2);
 const FAR_PAST = -1000;
+/** Rows of per-row pattern bookkeeping kept (ring buffer). */
+const ROW_INFO_SIZE = 256;
 
 /** Chunks with heat >= this are always followed by a breather. */
 export const INTENSE_HEAT = 0.75;
@@ -34,6 +36,19 @@ export class WorldGenerator {
   pathDash = false;
   /** Pattern id of the most recently emitted row. */
   patternId = '';
+
+  /**
+   * Multiplier on powerup spawn weight/rate (RunModifiers.powerupWeightMult, 1 = unchanged).
+   * Set by the sim before generating (see generateAhead in simulation.ts); survives reset().
+   * With 1 every comparison/draw below is bit-identical to the unmodified generator.
+   */
+  powerupMult = 1;
+
+  /** Read-only per-row bookkeeping for the last ROW_INFO_SIZE rows (balance tools / debugging). */
+  private readonly infoRow = new Int32Array(ROW_INFO_SIZE).fill(-1);
+  private readonly infoPattern = new Int16Array(ROW_INFO_SIZE);
+  private readonly infoChunk = new Int32Array(ROW_INFO_SIZE);
+  private readonly infoDash = new Uint8Array(ROW_INFO_SIZE);
 
   private stress = 0;
   private forceBreather = false;
@@ -65,6 +80,25 @@ export class WorldGenerator {
     this.lastPowerupRow = 0;
     this.carvedCells = 0;
     this.chunksBuilt = 0;
+    this.infoRow.fill(-1);
+  }
+
+  /**
+   * Read-only: which pattern produced `row` (index into PATTERNS, -1 if the row is
+   * unknown / older than ROW_INFO_SIZE rows), the absolute row where its chunk starts,
+   * and whether the safe path crosses a forced-dash (CRACKED) cell on that row.
+   */
+  patternIndexAt(row: number): number {
+    const i = ((row % ROW_INFO_SIZE) + ROW_INFO_SIZE) % ROW_INFO_SIZE;
+    return this.infoRow[i] === row ? this.infoPattern[i] : -1;
+  }
+  chunkStartAt(row: number): number {
+    const i = ((row % ROW_INFO_SIZE) + ROW_INFO_SIZE) % ROW_INFO_SIZE;
+    return this.infoRow[i] === row ? this.infoChunk[i] : -1;
+  }
+  dashRowAt(row: number): boolean {
+    const i = ((row % ROW_INFO_SIZE) + ROW_INFO_SIZE) % ROW_INFO_SIZE;
+    return this.infoRow[i] === row && this.infoDash[i] === 1;
   }
 
   /** Generate `row` into `grid`. Rows above INITIAL_EMPTY_ROWS stay empty. */
@@ -90,6 +124,11 @@ export class WorldGenerator {
     this.pathLane = pl;
     this.pathDash = buf[pl] === B.CRACKED;
     this.patternId = c.patternId;
+    const ri = ((row % ROW_INFO_SIZE) + ROW_INFO_SIZE) % ROW_INFO_SIZE;
+    this.infoRow[ri] = row;
+    this.infoPattern[ri] = c.patternIndex;
+    this.infoChunk[ri] = c.startRow;
+    this.infoDash[ri] = this.pathDash ? 1 : 0;
     this.pos++;
     this.nextRow = row + 1;
   }
@@ -135,6 +174,7 @@ export class WorldGenerator {
     c.firstShift = Math.max(0, st.lastShiftRow + c.gap - startRow);
     c.rowsSinceDash = startRow - st.lastDashRow;
     c.rowsSincePowerup = startRow - this.lastPowerupRow;
+    c.powerupMult = this.powerupMult;
     c.powerupRow = -1;
     c.entryReal = st.lane;
     c.mirror = rng.next() < 0.5;
@@ -153,7 +193,7 @@ export class WorldGenerator {
 
     // Powerup bookkeeping (+ a guaranteed one on the path if long overdue).
     if (c.powerupRow >= 0) this.lastPowerupRow = c.powerupRow;
-    else if (startRow >= GEN_POWERUP_MIN_ROW && startRow + c.n - this.lastPowerupRow > GEN_POWERUP_MAX_GAP) {
+    else if (startRow >= GEN_POWERUP_MIN_ROW && (startRow + c.n - this.lastPowerupRow) * this.powerupMult > GEN_POWERUP_MAX_GAP) {
       const r = c.n - 1 - rng.int(Math.min(c.n, 3));
       const i = r * L + c.path[r];
       if (!isLethal(c.cells[i])) {
@@ -196,7 +236,7 @@ export class WorldGenerator {
           } else if (t === B.CRACKED || t === B.LAVA) buf[l] = B.GEM;
           else if (t === B.SOFT && rng.next() < 0.3) buf[l] = B.GEM;
         }
-        if (rng.next() < 0.1) {
+        if (rng.next() < 0.1 * this.powerupMult) {
           const l = rng.int(L);
           if (!isLethal(buf[l]) && buf[l] !== B.TNT && !isPowerup(buf[l])) {
             buf[l] = pickPowerup(rng);
