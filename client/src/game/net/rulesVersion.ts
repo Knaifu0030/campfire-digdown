@@ -8,4 +8,4 @@
  * fingerprint: paste it here. (Bumping it invalidates any queued replays from
  * older clients, which is intended: they would not re-simulate identically.)
  */
-export const RULES_VERSION = 'd88b1976da58';
+export const RULES_VERSION = '81b0b1d89b7c';

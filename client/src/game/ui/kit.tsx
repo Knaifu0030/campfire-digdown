@@ -250,10 +250,11 @@ export function ScreenFrame({ title, icon, onBack, bank, float, children }: {
 }) {
   return (
     <div className="dd-slide" role="dialog" aria-modal="true" aria-label={title} style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 'max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))', background: 'linear-gradient(180deg, rgba(10,8,6,.84), rgba(10,8,6,.66))' }}>
-      <div style={{ width: '100%', maxWidth: 1040, display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+      <div style={{ width: '100%', maxWidth: 1040, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px', marginBottom: 12 }}>
         <Button small sfx="back" onClick={onBack} aria-label="Back" navId="back"><Icon name="back" size={20} /><span>Back</span></Button>
-        <h2 className="dd-display" style={{ margin: 0, fontSize: 'clamp(1.625rem, 5vw, 2.5rem)', display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, lineHeight: 1 }}>
-          <Icon name={icon} size={28} style={{ color: UI.ember, flex: 'none' }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{title}</span>
+        {/* wraps onto its own line at large system font sizes instead of truncating */}
+        <h2 className="dd-display" style={{ margin: 0, fontSize: 'clamp(1.625rem, 5vw, 2.5rem)', display: 'flex', alignItems: 'center', gap: 10, flex: '1 1 9rem', minWidth: 0, lineHeight: 1 }}>
+          <Icon name={icon} size={28} style={{ color: UI.ember, flex: 'none' }} /><span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{title}</span>
         </h2>
         {bank !== undefined && <GemBank value={bank} float={float} />}
       </div>

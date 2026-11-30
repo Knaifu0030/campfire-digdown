@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { BlockGrid } from '../grid';
 import { Rng, deriveSeed } from '../rng';
 import { generateRow, dumpRows, WorldGenerator, PATTERN_IDS, generatorFor } from '../worldGen';
-import { INTENSE_HEAT } from '../gen/generator';
-import { TUTORIAL_END_ROW } from '../gen/difficulty';
+import { INTENSE_HEAT, intenseHeat } from '../gen/generator';
+import { TUTORIAL_END_ROW, lateRamp } from '../gen/difficulty';
 import {
   BlockType, GameEvent, LANE_COUNT, INITIAL_EMPTY_ROWS,
   BASE_SPEED, MAX_SPEED, ROW_SPACING, SPEED_INCREASE_RATE,
@@ -272,12 +272,14 @@ describe('world generation: structure and pacing', () => {
     let intense = 0;
     for (const { chunks } of runs) {
       for (let i = 0; i + 1 < chunks.length; i++) {
-        if (chunks[i].row < TUTORIAL_END_ROW || chunks[i].heat < INTENSE_HEAT) continue;
+        if (chunks[i].row < TUTORIAL_END_ROW || chunks[i].heat < intenseHeat(lateRamp(chunks[i].row))) continue;
         intense++;
         expect(chunks[i + 1].id).toBe('breather');
       }
     }
     expect(intense).toBeGreaterThan(50);
+    expect(intenseHeat(0)).toBe(INTENSE_HEAT);
+    expect(intenseHeat(1)).toBeGreaterThan(INTENSE_HEAT);
   });
 
   it('opens with a gentle tutorial', () => {
@@ -304,6 +306,8 @@ describe('world generation: structure and pacing', () => {
     expect(mid).toBeGreaterThan(shallow * 1.4);
     expect(deep).toBeGreaterThan(mid);
     expect(per(700, 1500, isHard)).toBeGreaterThan(per(40, 150, isHard) * 1.3);
+    // Late game: keeps rising past row 1000 (lateRamp) instead of saturating.
+    expect(per(1600, 2400, lethal)).toBeGreaterThan(deep * 1.25);
   });
 
   it('introduces cracked walls (forced dash) after row 90 and lava after row 300', () => {

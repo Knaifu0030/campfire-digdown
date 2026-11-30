@@ -89,7 +89,7 @@ const onOff = (v: number) => (v > 0 ? 'On' : 'Off');
  * on its own). Tuned with `npm run balance` (economy replay): first upgrade after
  * ~2-3 average runs, whole tree in ~6-10 h of play.
  */
-export const UPGRADE_COST_SCALE = 3;
+export const UPGRADE_COST_SCALE = 5;
 const sc = (base: number) => base * UPGRADE_COST_SCALE;
 
 export const UPGRADES: Readonly<Record<UpgradeId, UpgradeDef>> = {

@@ -21,8 +21,10 @@ import { BODY } from './ui/kit';
 const TOP_RESERVED = 64; // keeps the HUD's pause button / depth readout clear of the zones
 const SWIPE_STEP = 34; // px of horizontal travel per lane
 const SWIPE_DOWN = 46;
-const TAP_MAX_MS = 320;
-const TAP_MAX_MOVE = 14;
+// Finger slop: a real thumb tap on a phone drifts several px and often lasts 150-400 ms (a stricter 320 ms / 14 px
+// rule dropped the occasional deliberate tap); a lane swipe needs SWIPE_STEP px, so there is no overlap between the two.
+const TAP_MAX_MS = 450;
+const TAP_MAX_MOVE = 20;
 
 export default function TouchControls() {
   const phase = useGameStore((s) => s.phase);

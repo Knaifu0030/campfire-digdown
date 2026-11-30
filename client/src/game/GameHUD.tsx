@@ -63,9 +63,9 @@ const HUD_CSS = `
  .hud-score{font-size:${U(30)}}.hud-depth{font-size:${U(32)}}
 }
 /* Biome arrival banner + milestone tick (upper third, semi-transparent; animated with WAAPI so reduced motion gets a plain fade). */
-.hud-biome-banner{position:absolute;left:0;right:0;top:max(18%,calc(env(safe-area-inset-top) + ${U(84)}));display:flex;flex-direction:column;align-items:center;gap:${U(2)};text-align:center;opacity:0;pointer-events:none}
+.hud-biome-banner{position:absolute;left:0;right:0;top:max(10%,calc(env(safe-area-inset-top) + ${U(74)}));display:flex;flex-direction:column;align-items:center;gap:${U(2)};text-align:center;opacity:0;pointer-events:none}
 .hud-biome-banner .hud-bb-k{font-family:'Pirata One','Inter',sans-serif;font-size:${U(13)};letter-spacing:.3em;text-transform:uppercase;color:#fff3d0;text-shadow:0 1px 4px rgba(0,0,0,.9)}
-.hud-biome-banner .hud-bb-n{font-family:'Pirata One','Inter',sans-serif;font-size:min(${U(52)},12vw);letter-spacing:.06em;line-height:1;color:var(--c);text-shadow:0 2px 0 rgba(0,0,0,.7),0 0 26px rgba(0,0,0,.8)}
+.hud-biome-banner .hud-bb-n{font-family:'Pirata One','Inter',sans-serif;font-size:min(${U(46)},11vw);letter-spacing:.06em;line-height:1;color:#fff3d0;-webkit-text-stroke:1px rgba(0,0,0,.55);paint-order:stroke fill;text-shadow:0 2px 0 rgba(0,0,0,.75),0 0 22px var(--c),0 0 40px rgba(0,0,0,.8)}
 .hud-biome-banner .hud-bb-r{width:min(60vw,${U(260)});height:2px;background:linear-gradient(90deg,transparent,var(--c),transparent)}
 @keyframes hud-pop{0%{transform:scale(1.45)}100%{transform:scale(1)}}
 @keyframes hud-float{0%{opacity:0;transform:translateY(8px)}15%{opacity:1}100%{opacity:0;transform:translateY(-62px)}}
@@ -212,7 +212,9 @@ function BiomeBanner() {
           { opacity: 0, transform: 'translateY(6px)' },
         ];
     const a = el.animate(frames, { duration: BANNER_MS, easing: 'ease-out', fill: 'both' });
-    const t = setTimeout(() => setArrival(null), BANNER_MS + 50);
+    // Remove when the animation really ends (a throttled/slow frame loop must not cut it short); the timer is only a backstop.
+    a.finished.then(() => setArrival(null)).catch(() => { /* cancelled by a newer arrival */ });
+    const t = setTimeout(() => setArrival(null), BANNER_MS + 1500);
     return () => { a.cancel(); clearTimeout(t); };
   }, [arrival]);
   if (!arrival) return null;

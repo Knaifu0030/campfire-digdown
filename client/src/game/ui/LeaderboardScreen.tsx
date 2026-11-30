@@ -25,10 +25,10 @@ type Load =
   | { kind: 'disabled' };
 
 const CSS = `
-.lb-bar{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:.5rem;padding:.25rem 0 .625rem;background:linear-gradient(180deg,rgba(14,10,7,.96) 82%,rgba(14,10,7,0))}
+.lb-bar{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:.5rem;padding:.25rem 0 .625rem;background:linear-gradient(180deg,rgba(12,9,6,.9) 80%,rgba(12,9,6,0))}
 .lb-tabs{display:flex;gap:.5rem;align-items:center}
 .lb-tabs .dd-seg{flex:1;display:flex}
-.lb-tabs .dd-seg .dd-btn{flex:1}
+.lb-tabs .dd-seg .dd-btn{flex:1;white-space:nowrap;padding-left:.5rem;padding-right:.5rem;gap:.375rem}
 .lb-day{display:flex;align-items:center;gap:.5rem}
 .lb-day-label{flex:1;min-width:0;text-align:center;line-height:1.15}
 .lb-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.375rem}
@@ -43,6 +43,7 @@ const CSS = `
 .lb-sub{font-size:.75rem;color:${UI.inkDim};font-weight:500}
 .lb-score{font-size:1.1875rem;text-align:right}
 .lb-col{display:none;text-align:right;color:${UI.inkDim};font-size:.9375rem}
+.lb-head .lb-col{font-size:.6875rem}
 .lb-you{display:inline-block;margin-left:.375rem;padding:0 .4rem;border-radius:.4rem;background:${UI.ember};color:#2a1405;font-size:.6875rem;font-weight:800;letter-spacing:.08em;vertical-align:.1em}
 .lb-pin{position:sticky;bottom:-.5rem;z-index:2;padding-top:.5rem;margin-top:.375rem;background:linear-gradient(0deg,rgba(14,10,7,.97) 70%,rgba(14,10,7,0))}
 @media (min-width:560px){
@@ -149,7 +150,7 @@ export default function LeaderboardScreen({ onBack, initialBoard = 'all-time', f
                 </div>
               )}
               <div className="dd-dim" style={{ display: 'flex', alignItems: 'center', gap: '.5rem', fontSize: '.8125rem', minHeight: '2.75rem' }}>
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
                   {playerName ? <>Posting as <b style={{ color: UI.ink }}>{playerName}</b></> : 'Set a name to post your scores'}
                 </span>
                 <Button small variant="ghost" navId="name" onClick={() => setNameOpen(true)} style={{ minHeight: '2.75rem' }}>{playerName ? 'Change' : 'Set name'}</Button>

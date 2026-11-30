@@ -75,9 +75,10 @@ function sprinkleAroundPlan(c: Chunk, r0: number, r1: number, p: number, t: Bloc
 /**
  * Depth-scaled background hazards, applied by the generator *after* the safe
  * path is solved (so it never touches a path cell): rocks (cracked or lava
- * when deep) in rows that have no hazard yet, at most 1-3 per row (one more
- * in the late game, see Chunk.late) and never side by side, so the pattern's
- * structure stays readable.
+ * when deep) in rows that have no hazard yet, at most 1-3 per row and never
+ * side by side, so the pattern's structure stays readable. In the late game
+ * (Chunk.late > 0) the per-row cap rises and rows that already have hazards
+ * are topped up to it as well.
  */
 export function applyGrit(c: Chunk, p: number): void {
   if (p <= 0) return;
@@ -85,18 +86,21 @@ export function applyGrit(c: Chunk, p: number): void {
   const cells = c.cells;
   for (let r = 0; r < c.n; r++) {
     const base = r * L;
-    let hazard = false;
+    let hazards = 0;
     for (let l = 0; l < L; l++) {
       const t = cells[base + l];
-      if (t === B.HARD || t === B.CRACKED || t === B.LAVA) hazard = true;
+      if (t === B.HARD || t === B.CRACKED || t === B.LAVA) hazards++;
     }
-    if (hazard) continue;
+    // Early on only hazard-free rows get grit; in the late game rows that already have
+    // hazards are topped up too (at a rate scaled by c.late) until the per-row cap.
+    if (hazards > 0 && c.late <= 0) continue;
     const maxPerRow = 1 + Math.round(2 * c.diff + GEN_LATE_GRIT_EXTRA_CAP * c.late);
-    let placed = 0;
+    const pr = hazards > 0 ? p * c.late : p;
+    let placed = hazards;
     let prev = -2;
     for (let l = 0; l < L && placed < maxPerRow; l++) {
       const t = cells[base + l];
-      if (l === c.path[r] || c.keep[base + l] || (t !== B.SOFT && t !== B.EMPTY) || l === prev + 1 || rng.next() >= p) continue;
+      if (l === c.path[r] || c.keep[base + l] || (t !== B.SOFT && t !== B.EMPTY) || l === prev + 1 || rng.next() >= pr) continue;
       const x = rng.next();
       cells[base + l] = c.canLava(r) && x < 0.25 ? B.LAVA : c.canCrack(r) && x < 0.4 ? B.CRACKED : B.HARD;
       placed++;

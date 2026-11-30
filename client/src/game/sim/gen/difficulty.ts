@@ -26,7 +26,7 @@ export const TUTORIAL_END_ROW = INITIAL_EMPTY_ROWS + GEN_TUTORIAL_ROWS;
 /**
  * Smooth difficulty: 0 through the tutorial, ~0.16 at row 100, ~0.5 at 300,
  * ~0.82 at 700, ~0.91 at 1000; past GEN_LATE_START_ROW the late ramp adds up
- * to GEN_LATE_DIFF_BONUS (~1.12 at 1500, ~1.29 from 2000 on). Values above 1
+ * to GEN_LATE_DIFF_BONUS (~1.25 at 1250, ~1.57 at 1500, ~1.6 deeper). Values above 1
  * only raise densities; pattern intensity stays clamped to [0, 1].
  */
 export function difficulty(row: number): number {

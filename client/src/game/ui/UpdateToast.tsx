@@ -4,7 +4,7 @@
  * keyboard / gamepad (it is part of the hub's focus graph).
  */
 import { useEffect, useState } from 'react';
-import { onUpdateAvailable } from '../native';
+import { applyUpdate, onUpdateAvailable } from '../native';
 import { UI } from '../art/palette';
 import Icon from './icons';
 import { Button, IconButton } from './kit';
@@ -12,7 +12,13 @@ import { Button, IconButton } from './kit';
 /** The pending "apply update" function once a new service worker is waiting, else null. */
 export function useUpdateAvailable(): (() => void) | null {
   const [apply, setApply] = useState<(() => void) | null>(null);
-  useEffect(() => onUpdateAvailable((fn) => setApply(() => fn)), []);
+  useEffect(() => {
+    const off = onUpdateAvailable((fn) => setApply(() => fn));
+    // Same signal as a window event (also what non-React code and the dev tools can dispatch).
+    const on = () => setApply(() => applyUpdate);
+    window.addEventListener('digdown:update-available', on);
+    return () => { off(); window.removeEventListener('digdown:update-available', on); };
+  }, []);
   return apply;
 }
 
@@ -20,8 +26,8 @@ export default function UpdateToast({ apply }: { apply: () => void }) {
   const [dismissed, setDismissed] = useState(false);
   if (dismissed) return null;
   return (
-    <div role="status" className="dd-slide"
-      style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: 'calc(max(10px, env(safe-area-inset-top)) + 3.5rem)', zIndex: 6, width: 'min(92vw, 22rem)',
+    <div role="status" className="dd-in"
+      style={{ position: 'absolute', left: 0, right: 0, margin: '0 auto', bottom: 'calc(max(8px, env(safe-area-inset-bottom)) + 14px + 44px + 10px)', zIndex: 6, width: 'min(92vw, 22rem)',
         display: 'flex', alignItems: 'center', gap: '.5rem', padding: '.375rem .375rem .375rem .875rem', borderRadius: '999px', background: 'rgba(14,9,5,.92)', border: `1px solid ${UI.cool}`, boxShadow: '0 6px 24px rgba(0,0,0,.55), 0 0 18px rgba(127,216,255,.25)' }}>
       <Icon name="sparkle" size={18} style={{ color: UI.cool }} />
       <span style={{ flex: 1, minWidth: 0, fontSize: '.9375rem', fontWeight: 600 }}>Update ready</span>

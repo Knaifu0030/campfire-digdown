@@ -94,7 +94,7 @@ function Hub({ onStart, onGo, focusId, locked, applyUpdate }: { onStart: (m: Run
     <main ref={root} className="dd-root" aria-label="Main menu" style={{ pointerEvents: locked ? 'none' : 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <h1 className="dd-sr">Dig Down</h1>
       <div style={{ position: 'absolute', top: 'max(10px, env(safe-area-inset-top))', left: 'max(12px, env(safe-area-inset-left))', zIndex: 3 }}>
-        <span className="dd-chip dd-chip--gem" data-testid="gem-bank" aria-label={`Gem bank ${meta.gems}`}><Icon name="gem" size={20} /><Num>{fmt(meta.gems)}</Num></span>
+        <span className="dd-chip dd-chip--gem" data-testid="gem-bank" aria-label={`Gem bank ${meta.gems}`} style={{ fontSize: 'min(1.1875rem, 24px)' }}><Icon name="gem" size={20} /><Num>{fmt(meta.gems)}</Num></span>
       </div>
       <div style={{ position: 'absolute', top: 'max(10px, env(safe-area-inset-top))', right: 'max(12px, env(safe-area-inset-right))', zIndex: 3 }}>
         <IconButton small variant="ghost" icon={muted ? 'soundOff' : 'sound'} label={muted ? 'Unmute sound' : 'Mute sound'} aria-pressed={muted} onClick={toggleMuted} navId="mute" sfx="none" />
