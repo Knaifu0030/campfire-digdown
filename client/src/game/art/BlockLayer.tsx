@@ -183,7 +183,7 @@ export default function BlockLayer() {
             break;
           }
           case BlockType.CRACKED: {
-            tmp.color.setRGB(1, 1, 1).multiplyScalar(0.92 + j3 * 0.12);
+            tmp.color.setRGB(1, 1, 1).multiplyScalar((0.92 + j3 * 0.12) * 0.62);
             push(slots[base.cracked + v4], x, y, 0, 0, j0 * 0.06, j0 * 0.06, 1, 1, 1, tmp.color);
             break;
           }

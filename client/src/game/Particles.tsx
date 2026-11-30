@@ -192,7 +192,7 @@ function writePool(p: Pool, mesh: THREE.InstancedMesh, t: Tmp, camera: THREE.Cam
           t.q.setFromUnitVectors(UP, t.n);
         } else t.q.identity();
         s *= (lr < 0.3 ? lr / 0.3 : 1) * 1.25;
-        sx = 0.5; sz = 0.5; sy = 1 + Math.min(sp * 0.4, 5);
+        sx = 0.5; sz = 0.5; sy = 1 + Math.min(sp * 0.3, 3);
         break;
       }
       case M_PUFF:
