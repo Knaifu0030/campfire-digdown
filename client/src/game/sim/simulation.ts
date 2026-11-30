@@ -38,16 +38,35 @@ import {
   EVENT_INTERVAL_JITTER,
   EVENT_DURATIONS,
   RANDOM_EVENTS,
+  LAVA_HEAT_PER_TOUCH,
+  LAVA_HEAT_DECAY,
+  DRILL_DURATION,
+  DRILL_SPEED_MULT,
+  TNT_RADIUS,
+  COMBO_WINDOW,
+  COMBO_MULT_STEP,
+  COMBO_MAX_STACK,
+  NEAR_MISS_WINDOW,
+  EVENT_WARNING_TIME,
+  SCORE_DEPTH_ROW,
+  SCORE_SOFT,
+  SCORE_GEM,
+  SCORE_CRACKED,
+  SCORE_TNT,
+  SCORE_POWERUP,
+  SCORE_NEAR_MISS,
   BlockType,
   GameEvent,
   getLaneX,
 } from '../constants';
-import { BlockGrid } from './grid';
+import { BlockGrid, type BlockCell } from './grid';
 import { Rng, deriveSeed, seedFromString } from './rng';
 import { generateRow } from './worldGen';
-import type { SimEvent, PowerupKind, GemSource } from './events';
+import type { SimEvent, PowerupKind, GemSource, ScoreReason, DeathCause } from './events';
 
-export type { SimEvent, SimEventType, SimEventOf, SimEventListener, PowerupKind, GemSource } from './events';
+export type {
+  SimEvent, SimEventType, SimEventOf, SimEventListener, PowerupKind, GemSource, ScoreReason, DeathCause,
+} from './events';
 
 /** Fixed simulation timestep (seconds). */
 export const FIXED_DT = 1 / 120;
@@ -75,6 +94,10 @@ export interface SimPlayer {
   /** Last row whose cell in the player's lane has been resolved. */
   lastCheckedRow: number;
   alive: boolean;
+  /** Lava heat 0..1; reaching 1 is fatal. */
+  heat: number;
+  /** sim.time of the most recent lane change that actually moved the player. */
+  laneChangedAt: number;
 }
 
 /** Remaining seconds per powerup; > 0 means active. */
@@ -82,13 +105,28 @@ export interface SimPowerups {
   shield: number;
   magnet: number;
   speedBurst: number;
+  drill: number;
 }
 
 export interface SimWorldEvent {
   active: GameEvent;
   timeLeft: number;
+  /** Event announced but not started yet (GameEvent.NONE when no warning is running). */
+  pending: GameEvent;
+  /** Seconds until the pending event starts. */
+  warningLeft: number;
   /** Countdown until the scheduler may start the next event. */
   nextEventIn: number;
+}
+
+export interface SimStats {
+  blocksBroken: number;
+  gemsCollected: number;
+  nearMisses: number;
+  crackedSmashed: number;
+  tntExploded: number;
+  powerupsCollected: number;
+  maxSpeed: number;
 }
 
 export interface SimState {
@@ -99,7 +137,16 @@ export interface SimState {
   powerups: SimPowerups;
   worldEvent: SimWorldEvent;
   gems: number;
-  /** Depth in rows (the score). Frozen once the player dies. */
+  /** Points (depth rows, blocks, gems... all times the combo multiplier). */
+  score: number;
+  /** Current combo count and seconds left before it resets. */
+  combo: number;
+  comboTimer: number;
+  bestCombo: number;
+  stats: SimStats;
+  /** Fractional depth points carried between rows (internal). */
+  depthCarry: number;
+  /** Depth in rows. Frozen once the player dies. */
   depth: number;
   /** Seconds since death (0 while alive). */
   deathTimer: number;
@@ -118,6 +165,12 @@ export interface SimOptions {
   pregenerate?: boolean;
 }
 
+const NEVER = -1e9;
+
+function newStats(): SimStats {
+  return { blocksBroken: 0, gemsCollected: 0, nearMisses: 0, crackedSmashed: 0, tntExploded: 0, powerupsCollected: 0, maxSpeed: 0 };
+}
+
 function normaliseSeed(seed: number | string): number {
   return typeof seed === 'string' ? seedFromString(seed) : seed >>> 0;
 }
@@ -130,11 +183,17 @@ export function createSim(seed: number | string, options?: SimOptions): SimState
     time: 0,
     player: {
       lane: 0, y: 0, visualX: 0, xVelocity: 0, speed: BASE_SPEED, gapSpeedBoost: 0,
-      dashActive: false, dashTimer: 0, dashCooldown: 0, lastCheckedRow: -1, alive: true,
+      dashActive: false, dashTimer: 0, dashCooldown: 0, lastCheckedRow: -1, alive: true, heat: 0, laneChangedAt: NEVER,
     },
-    powerups: { shield: 0, magnet: 0, speedBurst: 0 },
-    worldEvent: { active: GameEvent.NONE, timeLeft: 0, nextEventIn: 0 },
+    powerups: { shield: 0, magnet: 0, speedBurst: 0, drill: 0 },
+    worldEvent: { active: GameEvent.NONE, timeLeft: 0, pending: GameEvent.NONE, warningLeft: 0, nextEventIn: 0 },
     gems: 0,
+    score: 0,
+    combo: 0,
+    comboTimer: 0,
+    bestCombo: 0,
+    stats: newStats(),
+    depthCarry: 0,
     depth: 0,
     deathTimer: 0,
     gameOver: false,
@@ -171,16 +230,27 @@ export function resetSim(seed: number | string, state: SimState = sim, options?:
   p.dashCooldown = 0;
   p.lastCheckedRow = -1;
   p.alive = true;
+  p.heat = 0;
+  p.laneChangedAt = NEVER;
 
   state.powerups.shield = 0;
   state.powerups.magnet = 0;
   state.powerups.speedBurst = 0;
+  state.powerups.drill = 0;
 
   state.worldEvent.active = GameEvent.NONE;
   state.worldEvent.timeLeft = 0;
+  state.worldEvent.pending = GameEvent.NONE;
+  state.worldEvent.warningLeft = 0;
   state.worldEvent.nextEventIn = EVENT_INTERVAL_MIN + state.rng.events.next() * EVENT_INTERVAL_JITTER;
 
   state.gems = 0;
+  state.score = 0;
+  state.combo = 0;
+  state.comboTimer = 0;
+  state.bestCombo = 0;
+  state.stats = newStats();
+  state.depthCarry = 0;
   state.depth = 0;
   state.deathTimer = 0;
   state.gameOver = false;
@@ -238,6 +308,7 @@ function computeSpeed(state: SimState): number {
   speed = Math.min(speed, MAX_SPEED);
   if (state.powerups.speedBurst > 0 || ev === GameEvent.SPEED_TUNNEL) speed *= SPEED_BURST_MULT;
   if (ev === GameEvent.LOW_GRAVITY) speed *= 0.5;
+  if (state.powerups.drill > 0) speed *= DRILL_SPEED_MULT;
   if (p.dashActive) speed *= DASH_SPEED_MULT;
   speed *= 1 + p.gapSpeedBoost;
   return speed;
@@ -251,11 +322,13 @@ function stepPlayer(state: SimState, dt: number, input: SimInput): boolean {
   if (input.moveLeft) {
     const from = p.lane;
     p.lane = Math.max(0, p.lane - 1);
+    if (p.lane !== from) p.laneChangedAt = state.time;
     emit(state, { type: 'moved', dir: -1, fromLane: from, lane: p.lane });
   }
   if (input.moveRight) {
     const from = p.lane;
     p.lane = Math.min(LANE_COUNT - 1, p.lane + 1);
+    if (p.lane !== from) p.laneChangedAt = state.time;
     emit(state, { type: 'moved', dir: 1, fromLane: from, lane: p.lane });
   }
   if (input.dash && p.dashCooldown <= 0) {
@@ -274,11 +347,13 @@ function stepPlayer(state: SimState, dt: number, input: SimInput): boolean {
     }
   }
   p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+  p.heat = Math.max(0, p.heat - LAVA_HEAT_DECAY * dt);
 
   // --- vertical movement
   p.gapSpeedBoost = Math.max(0, p.gapSpeedBoost - dt * GAP_BOOST_DECAY);
   p.speed = computeSpeed(state);
   p.y -= p.speed * dt;
+  if (p.speed > state.stats.maxSpeed) state.stats.maxSpeed = p.speed;
 
   // --- lane spring
   const targetX = getLaneX(p.lane);
@@ -313,22 +388,171 @@ function stepPlayer(state: SimState, dt: number, input: SimInput): boolean {
     }
   }
 
+  if (currentRow > state.depth) {
+    const mult = comboMultiplier(state.combo);
+    for (let r = state.depth; r < currentRow; r++) {
+      state.depthCarry += SCORE_DEPTH_ROW * mult;
+      const pts = Math.floor(state.depthCarry + 1e-9);
+      state.depthCarry -= pts;
+      state.score += pts;
+    }
+  }
   state.depth = currentRow;
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Score / combo
+// ---------------------------------------------------------------------------
+
+export function comboMultiplier(combo: number): number {
+  return Math.round((1 + Math.min(combo, COMBO_MAX_STACK) * COMBO_MULT_STEP) * 100) / 100;
+}
+
+/** Award `base` points times the current multiplier and report it. */
+function awardScore(state: SimState, base: number, reason: ScoreReason, lane: number, row: number): void {
+  const points = Math.round(base * comboMultiplier(state.combo));
+  state.score += points;
+  emit(state, { type: 'scoreAwarded', points, reason, lane, row });
+}
+
+/** Count one combo-worthy action and restart the combo window. */
+function bumpCombo(state: SimState): void {
+  state.combo++;
+  state.comboTimer = COMBO_WINDOW;
+  if (state.combo > state.bestCombo) state.bestCombo = state.combo;
+  emit(state, { type: 'comboChanged', combo: state.combo, multiplier: comboMultiplier(state.combo) });
+}
+
+function tickCombo(state: SimState, dt: number): void {
+  if (state.combo <= 0) return;
+  state.comboTimer -= dt;
+  if (state.comboTimer <= 0) {
+    const best = state.combo;
+    state.combo = 0;
+    state.comboTimer = 0;
+    emit(state, { type: 'comboEnded', best });
+    emit(state, { type: 'comboChanged', combo: 0, multiplier: 1 });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Breaking blocks
+// ---------------------------------------------------------------------------
+
+function powerupKindOf(type: BlockType): PowerupKind | null {
+  switch (type) {
+    case BlockType.POWERUP_SHIELD: return 'shield';
+    case BlockType.POWERUP_MAGNET: return 'magnet';
+    case BlockType.POWERUP_SPEED: return 'speedBurst';
+    case BlockType.POWERUP_DRILL: return 'drill';
+    default: return null;
+  }
+}
+
+const POWERUP_DURATION: Readonly<Record<PowerupKind, number>> = {
+  shield: SHIELD_DURATION,
+  magnet: MAGNET_DURATION,
+  speedBurst: SPEED_BURST_DURATION,
+  drill: DRILL_DURATION,
+};
+
+function markBroken(state: SimState, cell: BlockCell, lane: number, row: number): void {
+  cell.broken = true;
+  state.stats.blocksBroken++;
+  emit(state, { type: 'blockBroken', lane, row, blockType: cell.type });
 }
 
 function collectGemAt(state: SimState, lane: number, row: number, source: GemSource): void {
   const cell = state.grid.get(lane, row);
   if (!cell || cell.broken || cell.type !== BlockType.GEM) return;
-  cell.broken = true;
+  markBroken(state, cell, lane, row);
   state.gems++;
-  emit(state, { type: 'blockBroken', lane, row, blockType: BlockType.GEM });
+  state.stats.gemsCollected++;
   emit(state, { type: 'gemCollected', lane, row, source, total: state.gems });
+  awardScore(state, SCORE_GEM, 'gem', lane, row);
+  bumpCombo(state);
 }
 
-function collectPowerup(state: SimState, lane: number, row: number, kind: PowerupKind, duration: number): void {
+function collectPowerupCell(state: SimState, cell: BlockCell, lane: number, row: number, kind: PowerupKind): void {
+  markBroken(state, cell, lane, row);
+  const duration = POWERUP_DURATION[kind];
   state.powerups[kind] = duration;
+  state.stats.powerupsCollected++;
   emit(state, { type: 'powerupCollected', lane, row, powerup: kind, duration });
+  awardScore(state, SCORE_POWERUP, 'powerup', lane, row);
+}
+
+/** Pending TNT cells to detonate (lane,row pairs). Module scratch, reused: no allocation per blast. */
+const tntQueue: number[] = [];
+
+/** Detonate the TNT at (lane,row) and everything it chains into. Iterative. */
+function explodeTnt(state: SimState, startLane: number, startRow: number): void {
+  tntQueue.length = 0;
+  tntQueue.push(startLane, startRow);
+  for (let q = 0; q < tntQueue.length; q += 2) {
+    const cl = tntQueue[q];
+    const cr = tntQueue[q + 1];
+    emit(state, { type: 'tntExploded', lane: cl, row: cr });
+    state.stats.tntExploded++;
+    awardScore(state, SCORE_TNT, 'tnt', cl, cr);
+    bumpCombo(state);
+
+    for (let r = cr - TNT_RADIUS; r <= cr + TNT_RADIUS; r++) {
+      for (let l = cl - TNT_RADIUS; l <= cl + TNT_RADIUS; l++) {
+        const cell = state.grid.get(l, r);
+        if (!cell || cell.broken) continue;
+        switch (cell.type) {
+          case BlockType.TNT:
+            // Break it now (so it is not queued twice); it detonates when its turn comes.
+            markBroken(state, cell, l, r);
+            tntQueue.push(l, r);
+            break;
+          case BlockType.GEM:
+            collectGemAt(state, l, r, 'tnt');
+            break;
+          case BlockType.SOFT:
+            markBroken(state, cell, l, r);
+            awardScore(state, SCORE_SOFT, 'soft', l, r);
+            break;
+          case BlockType.HARD:
+          case BlockType.CRACKED:
+          case BlockType.LAVA:
+            markBroken(state, cell, l, r);
+            break;
+          default: {
+            const kind = powerupKindOf(cell.type);
+            if (kind) collectPowerupCell(state, cell, l, r, kind);
+          }
+        }
+      }
+    }
+  }
+  tntQueue.length = 0;
+}
+
+function kill(state: SimState, lane: number, row: number, cause: DeathCause): false {
+  const p = state.player;
+  p.alive = false;
+  state.deathTimer = 0;
+  emit(state, { type: 'died', lane, row, x: p.visualX, y: p.y, cause });
+  return false;
+}
+
+/** True if (lane,row) holds an unbroken block that would kill an unprotected player. */
+function isRockAt(state: SimState, lane: number, row: number): boolean {
+  const c = state.grid.get(lane, row);
+  return !!c && !c.broken && (c.type === BlockType.HARD || c.type === BlockType.CRACKED);
+}
+
+/** Award a near miss if the player just dodged into this lane past adjacent rock. */
+function checkNearMiss(state: SimState, lane: number, row: number): void {
+  if (state.time - state.player.laneChangedAt > NEAR_MISS_WINDOW) return;
+  if (!isRockAt(state, lane - 1, row) && !isRockAt(state, lane + 1, row)) return;
+  state.stats.nearMisses++;
+  emit(state, { type: 'nearMiss', lane, row });
+  awardScore(state, SCORE_NEAR_MISS, 'nearMiss', lane, row);
+  bumpCombo(state);
 }
 
 /** Apply the effect of the player entering (lane,row). Returns false on death. */
@@ -338,53 +562,75 @@ function resolveCell(state: SimState, lane: number, row: number): boolean {
   if (!cell || cell.broken) {
     p.gapSpeedBoost = Math.min(GAP_BOOST_MAX, p.gapSpeedBoost + GAP_BOOST_PER_ROW);
     emit(state, { type: 'gapPassed', lane, row, boost: p.gapSpeedBoost });
+    checkNearMiss(state, lane, row);
     return true;
   }
 
+  const drill = state.powerups.drill > 0;
+
   switch (cell.type) {
     case BlockType.SOFT:
-      cell.broken = true;
-      emit(state, { type: 'blockBroken', lane, row, blockType: BlockType.SOFT });
-      return true;
+      markBroken(state, cell, lane, row);
+      awardScore(state, SCORE_SOFT, 'soft', lane, row);
+      break;
 
     case BlockType.HARD:
-      if (state.powerups.shield > 0) {
+      if (drill) {
+        markBroken(state, cell, lane, row);
+      } else if (state.powerups.shield > 0) {
         state.powerups.shield = 0;
-        cell.broken = true;
-        emit(state, { type: 'blockBroken', lane, row, blockType: BlockType.HARD });
+        markBroken(state, cell, lane, row);
         emit(state, { type: 'shieldBroken', lane, row });
-        return true;
+      } else {
+        return kill(state, lane, row, 'rock');
       }
-      p.alive = false;
-      state.deathTimer = 0;
-      emit(state, { type: 'died', lane, row, x: p.visualX, y: p.y });
-      return false;
+      break;
+
+    case BlockType.CRACKED:
+      if (p.dashActive || drill) {
+        markBroken(state, cell, lane, row);
+        state.stats.crackedSmashed++;
+        emit(state, { type: 'crackedSmashed', lane, row, by: p.dashActive ? 'dash' : 'drill' });
+        awardScore(state, SCORE_CRACKED, 'cracked', lane, row);
+        bumpCombo(state);
+      } else if (state.powerups.shield > 0) {
+        state.powerups.shield = 0;
+        markBroken(state, cell, lane, row);
+        emit(state, { type: 'shieldBroken', lane, row });
+      } else {
+        return kill(state, lane, row, 'cracked');
+      }
+      break;
+
+    case BlockType.TNT:
+      markBroken(state, cell, lane, row);
+      explodeTnt(state, lane, row);
+      break;
+
+    case BlockType.LAVA:
+      markBroken(state, cell, lane, row);
+      if (!p.dashActive && !drill) {
+        p.heat += LAVA_HEAT_PER_TOUCH;
+        emit(state, { type: 'lavaTouched', lane, row, heat: Math.min(1, p.heat) });
+        if (p.heat >= 1) {
+          p.heat = 1;
+          return kill(state, lane, row, 'lava');
+        }
+      }
+      break;
 
     case BlockType.GEM:
       collectGemAt(state, lane, row, 'dig');
-      return true;
+      break;
 
-    case BlockType.POWERUP_SHIELD:
-      cell.broken = true;
-      emit(state, { type: 'blockBroken', lane, row, blockType: cell.type });
-      collectPowerup(state, lane, row, 'shield', SHIELD_DURATION);
-      return true;
-
-    case BlockType.POWERUP_MAGNET:
-      cell.broken = true;
-      emit(state, { type: 'blockBroken', lane, row, blockType: cell.type });
-      collectPowerup(state, lane, row, 'magnet', MAGNET_DURATION);
-      return true;
-
-    case BlockType.POWERUP_SPEED:
-      cell.broken = true;
-      emit(state, { type: 'blockBroken', lane, row, blockType: cell.type });
-      collectPowerup(state, lane, row, 'speedBurst', SPEED_BURST_DURATION);
-      return true;
-
-    default:
-      return true;
+    default: {
+      const kind = powerupKindOf(cell.type);
+      if (kind) collectPowerupCell(state, cell, lane, row, kind);
+    }
   }
+
+  checkNearMiss(state, lane, row);
+  return true;
 }
 
 function generateAhead(state: SimState, currentRow: number): void {
@@ -413,14 +659,25 @@ function stepWorld(state: SimState, dt: number): void {
   generateAhead(state, currentRow);
   state.grid.removeRowsBelow(currentRow - REMOVE_BEHIND);
 
-  // --- random world events
+  // --- random world events: schedule -> warning phase -> start -> end
   const we = state.worldEvent;
   we.nextEventIn -= dt;
-  if (we.nextEventIn <= 0 && we.active === GameEvent.NONE) {
+  if (we.nextEventIn <= 0 && we.active === GameEvent.NONE && we.pending === GameEvent.NONE) {
     const picked = state.rng.events.pick(RANDOM_EVENTS);
-    we.active = picked;
-    we.timeLeft = EVENT_DURATIONS[picked as Exclude<GameEvent, GameEvent.NONE>] ?? 4;
-    emit(state, { type: 'eventStarted', event: picked, duration: we.timeLeft });
+    we.pending = picked;
+    we.warningLeft = EVENT_WARNING_TIME;
+    emit(state, { type: 'eventWarning', event: picked, startsIn: EVENT_WARNING_TIME });
+  }
+  if (we.pending !== GameEvent.NONE) {
+    we.warningLeft -= dt;
+    if (we.warningLeft <= 0) {
+      const picked = we.pending;
+      we.pending = GameEvent.NONE;
+      we.warningLeft = 0;
+      we.active = picked;
+      we.timeLeft = EVENT_DURATIONS[picked as Exclude<GameEvent, GameEvent.NONE>] ?? 4;
+      emit(state, { type: 'eventStarted', event: picked, duration: we.timeLeft });
+    }
   }
   if (we.active !== GameEvent.NONE) {
     we.timeLeft -= dt;
@@ -433,8 +690,11 @@ function stepWorld(state: SimState, dt: number): void {
     }
   }
 
+  tickCombo(state, dt);
+
   // --- powerup timers (independent)
   tickPowerup(state, 'shield', dt);
   tickPowerup(state, 'magnet', dt);
   tickPowerup(state, 'speedBurst', dt);
+  tickPowerup(state, 'drill', dt);
 }

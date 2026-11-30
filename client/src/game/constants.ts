@@ -42,6 +42,38 @@ export const DEATH_DURATION = 0.6;
 export const EVENT_INTERVAL_MIN = 15;
 export const EVENT_INTERVAL_JITTER = 10;
 
+// ===========================================================================
+// Phase 2 gameplay: lava heat, drill, combo/score, near-miss, event warnings
+// ===========================================================================
+export const LAVA_HEAT_PER_TOUCH = 0.55;
+/** Heat (0..1) lost per second. Reaching 1 is fatal. */
+export const LAVA_HEAT_DECAY = 0.18;
+export const DRILL_DURATION = 4;
+export const DRILL_SPEED_MULT = 1.3;
+/** TNT blast covers lanes/rows within this many cells (1 = 3x3). */
+export const TNT_RADIUS = 1;
+
+export const COMBO_WINDOW = 2.5;
+export const COMBO_MULT_STEP = 0.1;
+/** Combo count at which the multiplier stops growing (1 + 40*0.1 = x5). */
+export const COMBO_MAX_STACK = 40;
+
+/** A near miss only counts if the player changed lane within this many seconds. */
+export const NEAR_MISS_WINDOW = 0.45;
+
+/** Seconds between an event being announced and actually starting. */
+export const EVENT_WARNING_TIME = 1.5;
+
+/** Base points (before the combo multiplier). Depth is +1 per new row. */
+export const SCORE_DEPTH_ROW = 1;
+export const SCORE_SOFT = 2;
+export const SCORE_GEM = 25;
+export const SCORE_CRACKED = 40;
+export const SCORE_TNT = 30;
+export const SCORE_POWERUP = 50;
+export const SCORE_NEAR_MISS = 15;
+// ===========================================================================
+
 export enum BlockType {
   EMPTY = 0,
   SOFT = 1,
@@ -211,3 +243,27 @@ export function getLaneX(lane: number): number {
 export function getRowY(row: number): number {
   return -row * ROW_SPACING;
 }
+
+// ===========================================================================
+// Level generation tunables (owned by sim/worldGen.ts + sim/gen/)
+// ===========================================================================
+/** Rows after INITIAL_EMPTY_ROWS that use the scripted, gentle tutorial patterns. */
+export const GEN_TUTORIAL_ROWS = 30;
+/** First row where CRACKED blocks (and forced-dash walls) may appear. */
+export const GEN_CRACKED_MIN_ROW = 60;
+/** First row where LAVA may appear. */
+export const GEN_LAVA_MIN_ROW = 300;
+/** First row where powerups may appear (outside treasure pockets). */
+export const GEN_POWERUP_MIN_ROW = 30;
+/** Forced-dash rows on the safe path are at least this many rows apart. */
+export const GEN_DASH_MIN_SPACING = 10;
+/** Human reaction time per decision (s) used to space safe-path lane shifts. */
+export const GEN_REACTION_TIME = 0.25;
+/** Fall-speed safety margin (gap boost etc.) applied when spacing path shifts. */
+export const GEN_SPEED_MARGIN = 1.4;
+/** Difficulty is 1 - exp(-(row - start) / GEN_DIFFICULTY_SCALE). */
+export const GEN_DIFFICULTY_SCALE = 400;
+/** Powerup alcoves become likely after this many rows without a powerup... */
+export const GEN_POWERUP_SOFT_GAP = 50;
+/** ...and a powerup is forced onto the safe path after this many. */
+export const GEN_POWERUP_MAX_GAP = 110;

@@ -10,7 +10,8 @@ const FONT = "'Pirata One', 'Inter', sans-serif";
 
 export default function MenuScreen() {
   const [visible, setVisible] = useState(false);
-  const highScore = useGameStore((s) => s.highScore);
+  const bestDepth = useGameStore((s) => s.bestDepth);
+  const bestScore = useGameStore((s) => s.bestScore);
   const totalGems = useGameStore((s) => s.totalGems);
   const menuTransition = useGameStore((s) => s.menuTransition);
   const setMenuTransition = useGameStore((s) => s.setMenuTransition);
@@ -183,7 +184,7 @@ export default function MenuScreen() {
           Start Digging
         </button>
 
-        {highScore > 0 && (
+        {(bestDepth > 0 || bestScore > 0) && (
           <div
             style={{
               fontSize: 16,
@@ -191,7 +192,7 @@ export default function MenuScreen() {
               textShadow: '0 0 10px rgba(255,200,0,0.2)',
             }}
           >
-            Best: {highScore}m
+            Best score: {bestScore.toLocaleString()} · Best depth: {bestDepth}m
           </div>
         )}
 

@@ -1,4 +1,7 @@
+import { useRef, useState, useEffect } from 'react';
 import { useGameStore } from './useGameStore';
+import { addSimEventListener } from './session';
+import type { ScoreReason } from './sim/events';
 import { useAudioSettings, toggleMuted } from './audio';
 import { GameEvent } from './constants';
 import { useControlsStore, getKeyLabel } from './useControlsStore';
@@ -18,6 +21,15 @@ export default function GameHUD() {
   const activeEvent = useGameStore((s) => s.activeEvent);
   const eventTimeLeft = useGameStore((s) => s.eventTimeLeft);
   const dashCooldownPct = useGameStore((s) => s.dashCooldownPct);
+  const score = useGameStore((s) => s.score);
+  const combo = useGameStore((s) => s.combo);
+  const multiplier = useGameStore((s) => s.multiplier);
+  const comboTimerPct = useGameStore((s) => s.comboTimerPct);
+  const heat = useGameStore((s) => s.heat);
+  const drillActive = useGameStore((s) => s.drillActive);
+  const drillTimer = useGameStore((s) => s.drillTimer);
+  const pendingEvent = useGameStore((s) => s.pendingEvent);
+  const warningLeft = useGameStore((s) => s.warningLeft);
 
   const getLayerName = (d: number): string => {
     if (d < 100) return 'SURFACE SOIL';
@@ -166,6 +178,113 @@ export default function GameHUD() {
         </button>
       </div>
 
+      <FlashOverlay />
+      <ScorePopups />
+
+      <div style={{
+        position: 'absolute',
+        top: 76,
+        left: 24,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 8,
+        alignItems: 'flex-start',
+      }}>
+        <div style={{
+          background: 'rgba(0,0,0,0.45)',
+          borderRadius: 12,
+          padding: '6px 16px 8px',
+          backdropFilter: 'blur(8px)',
+          border: '1px solid rgba(255,215,0,0.12)',
+        }}>
+          <div style={{ fontSize: 10, letterSpacing: 3, color: 'rgba(255,255,255,0.4)', lineHeight: 1.2 }}>SCORE</div>
+          <div style={{
+            fontSize: 34,
+            fontWeight: 800,
+            color: '#fff3d0',
+            lineHeight: 1,
+            fontVariantNumeric: 'tabular-nums',
+            textShadow: '0 0 18px rgba(255,200,80,0.35), 0 2px 10px rgba(0,0,0,0.6)',
+          }}>
+            {score.toLocaleString()}
+          </div>
+        </div>
+
+        {combo > 0 && (
+          <div style={{
+            background: 'rgba(0,0,0,0.45)',
+            borderRadius: 12,
+            padding: '6px 14px 8px',
+            backdropFilter: 'blur(8px)',
+            border: '1px solid rgba(255,150,50,0.3)',
+            minWidth: 128,
+          }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+              <div
+                key={combo}
+                style={{
+                  fontSize: 26,
+                  fontWeight: 800,
+                  color: multiplier >= 3 ? '#ff6a3c' : '#ffa53c',
+                  textShadow: '0 0 14px rgba(255,140,40,0.5)',
+                  lineHeight: 1,
+                  animation: 'comboPop 0.28s cubic-bezier(0.2, 1.6, 0.4, 1)',
+                  transformOrigin: 'left center',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                x{multiplier.toFixed(1)}
+              </div>
+              <div style={{ fontSize: 11, letterSpacing: 2, color: 'rgba(255,255,255,0.45)' }}>
+                COMBO {combo}
+              </div>
+            </div>
+            <div style={{
+              marginTop: 5,
+              height: 4,
+              background: 'rgba(255,255,255,0.1)',
+              borderRadius: 2,
+              overflow: 'hidden',
+            }}>
+              <div style={{
+                width: `${comboTimerPct * 100}%`,
+                height: '100%',
+                background: comboTimerPct < 0.3
+                  ? 'linear-gradient(90deg, #ff4433, #ff7744)'
+                  : 'linear-gradient(90deg, #ffa53c, #ffd36a)',
+                borderRadius: 2,
+              }} />
+            </div>
+          </div>
+        )}
+
+        {heat > 0 && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          background: 'rgba(0,0,0,0.45)',
+          borderRadius: 10,
+          padding: '6px 12px',
+          backdropFilter: 'blur(6px)',
+          border: `1px solid ${heat > 0.7 ? 'rgba(255,60,30,0.7)' : 'rgba(255,120,40,0.3)'}`,
+          animation: heat > 0.7 ? 'heatAlarm 0.5s ease-in-out infinite' : undefined,
+        }}>
+          <span style={{ fontSize: 15 }}>🔥</span>
+          <div style={{ width: 120, height: 7, background: 'rgba(255,255,255,0.1)', borderRadius: 4, overflow: 'hidden' }}>
+            <div style={{
+              width: `${Math.min(1, heat) * 100}%`,
+              height: '100%',
+              background: 'linear-gradient(90deg, #ffb028, #ff5a1f 60%, #e01818)',
+              borderRadius: 4,
+              boxShadow: '0 0 8px rgba(255,90,30,0.6)',
+            }} />
+          </div>
+          <span style={{ fontSize: 10, letterSpacing: 2, color: heat > 0.7 ? '#ff6a4c' : 'rgba(255,170,100,0.8)' }}>HEAT</span>
+        </div>
+      )}
+      </div>
+
       <div style={{
         position: 'absolute',
         bottom: 24,
@@ -193,6 +312,13 @@ export default function GameHUD() {
           active={magnetActive}
           timer={magnetTimer}
           color="#cc44ff"
+        />
+        <PowerupIcon
+          label="DRILL"
+          icon="⛏️"
+          active={drillActive}
+          timer={drillTimer}
+          color="#ff9a1f"
         />
         <PowerupIcon
           label="SPEED"
@@ -244,10 +370,46 @@ export default function GameHUD() {
         </div>
       </div>
 
+      {pendingEvent !== GameEvent.NONE && (
+        <div
+          key={pendingEvent}
+          style={{
+            position: 'absolute',
+            top: 244,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            maxWidth: 'calc(100vw - 32px)',
+            background: 'linear-gradient(135deg, rgba(120,15,10,0.7), rgba(40,5,5,0.7))',
+            border: `1.5px solid ${getEventColor(pendingEvent)}`,
+            borderRadius: 12,
+            padding: '10px 26px',
+            backdropFilter: 'blur(10px)',
+            textAlign: 'center',
+            whiteSpace: 'nowrap',
+            animation: 'eventSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1), warnPulse 0.5s ease-in-out infinite',
+            boxShadow: `0 0 28px ${getEventColor(pendingEvent)}55`,
+          }}
+        >
+          <div style={{ fontSize: 11, letterSpacing: 4, color: '#ffb0a0' }}>WARNING</div>
+          <div style={{
+            fontSize: 24,
+            fontWeight: 800,
+            color: getEventColor(pendingEvent),
+            letterSpacing: 3,
+            textShadow: `0 0 18px ${getEventColor(pendingEvent)}66`,
+          }}>
+            {getEventLabel(pendingEvent)} INCOMING
+          </div>
+          <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', fontVariantNumeric: 'tabular-nums' }}>
+            {warningLeft.toFixed(1)}s
+          </div>
+        </div>
+      )}
+
       {activeEvent !== GameEvent.NONE && (
         <div style={{
           position: 'absolute',
-          top: 90,
+          top: 244,
           left: '50%',
           transform: 'translateX(-50%)',
           background: `linear-gradient(135deg, ${getEventColor(activeEvent)}15, ${getEventColor(activeEvent)}08)`,
@@ -280,6 +442,23 @@ export default function GameHUD() {
       )}
 
       <style>{`
+        @keyframes comboPop {
+          0% { transform: scale(1.6); }
+          100% { transform: scale(1); }
+        }
+        @keyframes warnPulse {
+          0%, 100% { filter: brightness(1); }
+          50% { filter: brightness(1.5); }
+        }
+        @keyframes heatAlarm {
+          0%, 100% { box-shadow: 0 0 0 rgba(255,60,30,0); }
+          50% { box-shadow: 0 0 16px rgba(255,60,30,0.7); }
+        }
+        @keyframes scoreFloat {
+          0% { opacity: 0; transform: translate(-50%, 10px) scale(0.7); }
+          15% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
+          100% { opacity: 0; transform: translate(-50%, -70px) scale(1); }
+        }
         @keyframes eventSlideIn {
           from { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.9); }
           to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
@@ -339,4 +518,91 @@ function PowerupIcon({
       )}
     </div>
   );
+}
+
+const POPUP_COLORS: Record<ScoreReason, string> = {
+  soft: '#d9b27c',
+  gem: '#ffd700',
+  cracked: '#8fd0ff',
+  tnt: '#ff7a3c',
+  powerup: '#9affb0',
+  nearMiss: '#ffffff',
+};
+const MAX_POPUPS = 8;
+const POPUP_LIFETIME_MS = 900;
+
+interface Popup {
+  id: number;
+  text: string;
+  color: string;
+  dx: number;
+}
+
+/** Floating "+25" style score awards near the screen centre. Capped at MAX_POPUPS. */
+function ScorePopups() {
+  const [popups, setPopups] = useState<Popup[]>([]);
+  const nextId = useRef(0);
+
+  useEffect(() => {
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const off = addSimEventListener((e) => {
+      if (e.type !== 'scoreAwarded' || e.reason === 'soft') return;
+      const id = nextId.current++;
+      const text = e.reason === 'nearMiss' ? `NEAR MISS +${e.points}` : `+${e.points}`;
+      const popup: Popup = { id, text, color: POPUP_COLORS[e.reason], dx: ((id % 5) - 2) * 26 };
+      setPopups((cur) => [...(cur.length >= MAX_POPUPS ? cur.slice(1) : cur), popup]);
+      const t = setTimeout(() => {
+        timers.delete(t);
+        setPopups((cur) => cur.filter((p) => p.id !== id));
+      }, POPUP_LIFETIME_MS);
+      timers.add(t);
+    });
+    return () => {
+      off();
+      timers.forEach(clearTimeout);
+    };
+  }, []);
+
+  return (
+    <div style={{ position: 'absolute', left: '50%', top: '38%', width: 0, height: 0 }}>
+      {popups.map((p) => (
+        <div
+          key={p.id}
+          style={{
+            position: 'absolute',
+            left: p.dx,
+            top: 0,
+            transform: 'translate(-50%, 0)',
+            whiteSpace: 'nowrap',
+            fontSize: 24,
+            fontWeight: 800,
+            color: p.color,
+            textShadow: '0 2px 10px rgba(0,0,0,0.8), 0 0 14px ' + p.color + '66',
+            animation: `scoreFloat ${POPUP_LIFETIME_MS}ms ease-out forwards`,
+          }}
+        >
+          {p.text}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Brief full-screen colour flashes for lava contact and TNT blasts (Web Animations, no React state). */
+function FlashOverlay() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    return addSimEventListener((e) => {
+      const el = ref.current;
+      if (!el || typeof el.animate !== 'function') return;
+      if (e.type === 'lavaTouched') {
+        el.style.background = 'radial-gradient(ellipse at center, rgba(255,90,20,0.15) 30%, rgba(255,60,10,0.6) 100%)';
+        el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
+      } else if (e.type === 'tntExploded') {
+        el.style.background = 'rgba(255,200,120,0.4)';
+        el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, easing: 'ease-out' });
+      }
+    });
+  }, []);
+  return <div ref={ref} style={{ position: 'absolute', inset: 0, opacity: 0, pointerEvents: 'none' }} />;
 }

@@ -5,17 +5,23 @@
  */
 
 export const SAVE_KEY = 'digdown.save.v1';
-export const SAVE_VERSION = 1;
+/**
+ * v1: { highScore (best depth), totalGems, runs }
+ * v2: highScore split into bestDepth + bestScore. The storage key is unchanged;
+ * v1 data is migrated in place on load.
+ */
+export const SAVE_VERSION = 2;
 
 export interface SaveData {
-  version: 1;
-  highScore: number;
+  version: 2;
+  bestDepth: number;
+  bestScore: number;
   totalGems: number;
   runs: number;
 }
 
 export function defaultSave(): SaveData {
-  return { version: SAVE_VERSION, highScore: 0, totalGems: 0, runs: 0 };
+  return { version: SAVE_VERSION, bestDepth: 0, bestScore: 0, totalGems: 0, runs: 0 };
 }
 
 function getStorage(): Storage | null {
@@ -36,7 +42,9 @@ function normalise(raw: unknown): SaveData {
   const r = raw as Record<string, unknown>;
   return {
     version: SAVE_VERSION,
-    highScore: count(r.highScore),
+    // v1 saves stored the best depth as `highScore`.
+    bestDepth: count(r.bestDepth ?? r.highScore),
+    bestScore: count(r.bestScore),
     totalGems: count(r.totalGems),
     runs: count(r.runs),
   };

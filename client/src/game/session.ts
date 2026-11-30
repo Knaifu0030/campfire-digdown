@@ -7,6 +7,7 @@ import {
   sim,
   resetSim,
   stepSim,
+  comboMultiplier,
   FIXED_DT,
   type SimInput,
   type SimEvent,
@@ -15,7 +16,7 @@ import {
 import { randomSeed } from './sim/rng';
 import { resetFx } from './fx';
 import { useGameStore, type GameStoreState } from './useGameStore';
-import { DASH_COOLDOWN } from './constants';
+import { DASH_COOLDOWN, COMBO_WINDOW } from './constants';
 
 /** Max frame time fed into the accumulator (same 0.05s clamp the game always used). */
 const MAX_FRAME_DELTA = 0.05;
@@ -93,6 +94,12 @@ export function syncStoreFromSim() {
 
   if (sim.player.alive) set('depth', sim.depth);
   set('gems', sim.gems);
+  set('score', sim.score);
+  set('combo', sim.combo);
+  set('multiplier', comboMultiplier(sim.combo));
+  set('comboTimerPct', sim.combo > 0 ? q50(sim.comboTimer / COMBO_WINDOW) : 0);
+  set('heat', q50(sim.player.heat));
+  set('bestCombo', sim.bestCombo);
 
   const pu = sim.powerups;
   set('shieldActive', pu.shield > 0);
@@ -101,10 +108,19 @@ export function syncStoreFromSim() {
   set('magnetTimer', q10(pu.magnet));
   set('speedBurstActive', pu.speedBurst > 0);
   set('speedBurstTimer', q10(pu.speedBurst));
+  set('drillActive', pu.drill > 0);
+  set('drillTimer', q10(pu.drill));
 
   set('activeEvent', sim.worldEvent.active);
   set('eventTimeLeft', q10(sim.worldEvent.timeLeft));
+  set('pendingEvent', sim.worldEvent.pending);
+  set('warningLeft', q10(sim.worldEvent.warningLeft));
   set('dashCooldownPct', q50(sim.player.dashCooldown / DASH_COOLDOWN));
 
   if (patch) useGameStore.setState(patch);
+}
+
+// Dev-only debugging hook (stripped from production builds): drive the sim from the console / Playwright.
+if (import.meta.env.DEV && typeof window !== 'undefined') {
+  (window as unknown as { __dig: unknown }).__dig = { sim, resetGameState, useGameStore };
 }

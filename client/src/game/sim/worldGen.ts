@@ -1,85 +1,103 @@
-import { LANE_COUNT, BlockType, GameEvent, INITIAL_EMPTY_ROWS } from '../constants';
-import type { BlockGrid } from './grid';
-import type { Rng } from './rng';
+/**
+ * Level generation entry point. The shaft is built from hand-designed,
+ * parameterised patterns (see ./gen/patterns.ts) stitched together by a
+ * WorldGenerator (./gen/generator.ts) that keeps a provably safe path through
+ * the whole shaft, scales difficulty with depth and applies world events as a
+ * modifier pass. All randomness comes from the world Rng passed in.
+ */
+import { BlockType, GameEvent, LANE_COUNT } from '../constants';
+import { BlockGrid } from './grid';
+import { Rng, deriveSeed, seedFromString } from './rng';
+import { WorldGenerator } from './gen/generator';
 
-// Scratch buffers (no per-row allocation).
-const cells: BlockType[] = new Array(LANE_COUNT).fill(BlockType.EMPTY);
-const hardIndices: number[] = [];
+export { WorldGenerator } from './gen/generator';
+export { PATTERNS, PATTERN_IDS } from './gen/patterns';
+export { difficulty, minShiftGap, speedRowsPerSec } from './gen/difficulty';
+
+/**
+ * Generator state is owned by the world Rng instance of a SimState: resetSim
+ * replaces `state.rng.world` with a fresh Rng, so the generator is reset with
+ * it, and two SimStates (two Rngs) never share generator state.
+ */
+const generators = new WeakMap<Rng, WorldGenerator>();
+let lastRng: Rng | null = null;
+let lastGen: WorldGenerator | null = null;
+
+/** The generator bound to `rng` (created on first use). */
+export function generatorFor(rng: Rng): WorldGenerator {
+  if (rng === lastRng && lastGen) return lastGen;
+  let g = generators.get(rng);
+  if (!g) {
+    g = new WorldGenerator();
+    generators.set(rng, g);
+  }
+  lastRng = rng;
+  lastGen = g;
+  return g;
+}
 
 /**
  * Generate one row of the shaft into `grid`, using only `rng` for randomness.
- * Rows above INITIAL_EMPTY_ROWS are left empty.
+ * Rows must be requested in increasing order (as the sim does); rows above
+ * INITIAL_EMPTY_ROWS are left empty. Pass `gen` to use an explicit generator
+ * instead of the one bound to `rng`.
  */
-export function generateRow(grid: BlockGrid, row: number, activeEvent: GameEvent, rng: Rng): void {
-  if (row < INITIAL_EMPTY_ROWS) return;
+export function generateRow(
+  grid: BlockGrid,
+  row: number,
+  activeEvent: GameEvent,
+  rng: Rng,
+  gen: WorldGenerator = generatorFor(rng),
+): void {
+  gen.generate(grid, row, activeEvent, rng);
+}
 
-  const depth = row;
-  const isTreasure = activeEvent === GameEvent.TREASURE_POCKET;
-  const isRockRain = activeEvent === GameEvent.ROCK_RAIN;
+const CHARS: Record<number, string> = {
+  [BlockType.EMPTY]: '.',
+  [BlockType.SOFT]: 'o',
+  [BlockType.HARD]: '#',
+  [BlockType.GEM]: '*',
+  [BlockType.POWERUP_SHIELD]: 'S',
+  [BlockType.POWERUP_MAGNET]: 'M',
+  [BlockType.POWERUP_SPEED]: 'V',
+  [BlockType.CRACKED]: '%',
+  [BlockType.TNT]: 'T',
+  [BlockType.LAVA]: '~',
+  [BlockType.POWERUP_DRILL]: 'D',
+};
 
-  const depthFactor = Math.min(depth / 800, 1);
-  const hardBase = isRockRain
-    ? Math.min(0.4 + depthFactor * 0.2, 0.6)
-    : isTreasure ? 0.04 : Math.min(0.2 + depthFactor * 0.25, 0.45);
-  const gemBase = (activeEvent === GameEvent.GEM_RUSH || isTreasure) ? 0.3 : Math.min(0.07 + depthFactor * 0.03, 0.1);
-  const emptyBase = isTreasure ? 0.06 : Math.max(0.1, 0.15 - depthFactor * 0.05);
-  const powerupChance = isTreasure ? 0.07 : depth > 30 ? Math.min(0.012 + depthFactor * 0.008, 0.02) : 0;
-
-  for (let lane = 0; lane < LANE_COUNT; lane++) {
-    const r = rng.next();
-    if (r < emptyBase) {
-      cells[lane] = BlockType.EMPTY;
-    } else if (r < emptyBase + hardBase) {
-      cells[lane] = BlockType.HARD;
-    } else if (r < emptyBase + hardBase + gemBase) {
-      cells[lane] = BlockType.GEM;
-    } else if (r < emptyBase + hardBase + gemBase + powerupChance) {
-      const pt = rng.next();
-      if (pt < 0.33) cells[lane] = BlockType.POWERUP_SHIELD;
-      else if (pt < 0.66) cells[lane] = BlockType.POWERUP_MAGNET;
-      else cells[lane] = BlockType.POWERUP_SPEED;
-    } else {
-      cells[lane] = BlockType.SOFT;
+/**
+ * Debug helper: ASCII map of rows [fromRow, toRow] for a sim seed (the same
+ * world the game builds for that seed, with no events unless `event` is
+ * given). The safe-path cell is shown in brackets, `!` marks a forced-dash
+ * row, and the pattern name is printed where each chunk starts.
+ *
+ *   . empty  o soft  # hard  % cracked  * gem  T tnt  ~ lava  S/M/V/D powerups
+ */
+export function dumpRows(seed: number | string, fromRow: number, toRow: number, event: GameEvent = GameEvent.NONE): string {
+  const s = typeof seed === 'string' ? seedFromString(seed) : seed >>> 0;
+  const rng = new Rng(deriveSeed(s, 'world'));
+  const gen = new WorldGenerator();
+  const grid = new BlockGrid();
+  const lines: string[] = [];
+  let lastChunkStart = -1;
+  for (let row = 0; row <= toRow; row++) {
+    generateRow(grid, row, event, rng, gen);
+    if (row < fromRow) continue;
+    let line = String(row).padStart(5) + ' |';
+    const hasRow = grid.hasRow(row);
+    for (let l = 0; l < LANE_COUNT; l++) {
+      const t = grid.get(l, row)?.type ?? BlockType.EMPTY;
+      const ch = CHARS[t] ?? '?';
+      line += hasRow && l === gen.pathLane ? `[${ch}]` : ` ${ch} `;
     }
-  }
-
-  // Guarantee at least two passable lanes.
-  let passableCount = 0;
-  for (let i = 0; i < LANE_COUNT; i++) {
-    if (cells[i] !== BlockType.HARD) passableCount++;
-  }
-  if (passableCount < 2) {
-    hardIndices.length = 0;
-    for (let i = 0; i < LANE_COUNT; i++) {
-      if (cells[i] === BlockType.HARD) hardIndices.push(i);
+    line += '|';
+    if (hasRow && gen.pathDash) line += ' !';
+    if (hasRow && gen.chunk.startRow !== lastChunkStart) {
+      lastChunkStart = gen.chunk.startRow;
+      line += (gen.pathDash ? ' ' : '   ') + gen.patternId;
     }
-    const needed = 2 - passableCount;
-    for (let i = 0; i < needed && hardIndices.length > 0; i++) {
-      const pick = rng.int(hardIndices.length);
-      cells[hardIndices[pick]] = BlockType.SOFT;
-      hardIndices.splice(pick, 1);
-    }
+    lines.push(line);
   }
-
-  // Sometimes break up long walls of hard blocks.
-  let maxConsecutiveHard = 0;
-  let consecutive = 0;
-  for (let i = 0; i < LANE_COUNT; i++) {
-    if (cells[i] === BlockType.HARD) {
-      consecutive++;
-      if (consecutive > maxConsecutiveHard) maxConsecutiveHard = consecutive;
-    } else {
-      consecutive = 0;
-    }
-  }
-  if (maxConsecutiveHard >= 4) {
-    for (let i = 0; i < LANE_COUNT; i++) {
-      if (cells[i] === BlockType.HARD && rng.next() < 0.4) {
-        cells[i] = BlockType.SOFT;
-        break;
-      }
-    }
-  }
-
-  grid.setRow(row, cells);
+  return lines.join('\n');
 }

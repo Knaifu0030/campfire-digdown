@@ -29,6 +29,9 @@ export default function FollowCamera() {
         case 'blockBroken': if (e.blockType === BlockType.SOFT) triggerCameraShake(0.15); break;
         case 'shieldBroken': triggerCameraShake(0.8); break;
         case 'powerupCollected': triggerCameraShake(0.3); break;
+        case 'crackedSmashed': triggerCameraShake(0.7); break;
+        case 'tntExploded': triggerCameraShake(1.6); break;
+        case 'lavaTouched': triggerCameraShake(0.5); break;
         case 'died': triggerCameraShake(2.0); break;
       }
     };

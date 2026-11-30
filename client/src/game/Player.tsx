@@ -29,15 +29,26 @@ export default function Player() {
   const tiltTarget = useRef(0);
 
   const { scene: shovelScene } = useGLTF('/models/shovel.glb');
+  // Materials are cloned per mesh so heat/drill tinting never touches the cached GLTF.
+  const shovelMats = useRef<THREE.MeshStandardMaterial[]>([]);
   const shovelModel = useMemo(() => {
     const clone = shovelScene.clone(true);
+    const mats: THREE.MeshStandardMaterial[] = [];
     clone.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
+      const mesh = child as THREE.Mesh;
+      if (mesh.isMesh) {
         child.castShadow = true;
+        const m = (mesh.material as THREE.Material).clone();
+        mesh.material = m;
+        if ((m as THREE.MeshStandardMaterial).emissive) mats.push(m as THREE.MeshStandardMaterial);
       }
     });
+    shovelMats.current = mats;
     return clone;
   }, [shovelScene]);
+  const drillGlowRef = useRef<THREE.Mesh>(null);
+  const drillSpin = useRef(0);
+  const tintColor = useMemo(() => new THREE.Color(), []);
 
   const shieldMat = useMemo(
     () =>
@@ -92,6 +103,28 @@ export default function Player() {
           playSfx('success');
           vibrateGamepad(100, 0.3);
           break;
+        case 'crackedSmashed':
+          targetScale.current.set(0.8, 1.25, 0.8);
+          squashTimer.current = 0.12;
+          playSfx('hit', { rate: 0.7, volume: 2.5 });
+          playSfx('success', { rate: 1.6, volume: 0.6 });
+          vibrateGamepad(120, 0.5);
+          break;
+        case 'tntExploded':
+          playSfx('hit', { rate: 0.4, volume: 3 });
+          vibrateGamepad(250, 0.9);
+          break;
+        case 'lavaTouched':
+          playSfx('hit', { rate: 0.55, volume: 2 });
+          vibrateGamepad(150, 0.6);
+          break;
+        case 'nearMiss':
+          playSfx('success', { rate: 1.9, volume: 0.5 });
+          vibrateGamepad(30, 0.15);
+          break;
+        case 'eventWarning':
+          playSfx('hit', { rate: 0.35, volume: 2 });
+          break;
         case 'died':
           vibrateGamepad(300, 1.0);
           break;
@@ -139,12 +172,37 @@ export default function Player() {
     const lerpSpeed = Math.min(1, 14 * dt);
     scaleRef.current.lerp(targetScale.current, lerpSpeed);
 
-    const digSpeed = p.dashActive ? 20 : (8 + p.speed * 0.8);
+    const drillOn = sim.powerups.drill > 0;
+    const digSpeed = p.dashActive ? 20 : (8 + p.speed * 0.8) * (drillOn ? 2.2 : 1);
     digTime.current += dt * digSpeed;
 
     if (groupRef.current) {
       groupRef.current.position.set(p.visualX, p.y, 0);
       groupRef.current.scale.copy(scaleRef.current);
+    }
+
+    // Heat: shovel glows red as heat rises; drill: orange glow + glow ring.
+    const heat = p.heat;
+    const mats = shovelMats.current;
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i];
+      if (heat > 0.01) {
+        tintColor.setRGB(1.0, 0.12, 0.02);
+        m.emissive.copy(tintColor);
+        m.emissiveIntensity = heat * (1.2 + Math.sin(_state.clock.elapsedTime * 14) * 0.25);
+      } else if (drillOn) {
+        m.emissive.setRGB(1.0, 0.5, 0.05);
+        m.emissiveIntensity = 0.6 + Math.sin(_state.clock.elapsedTime * 18) * 0.2;
+      } else if (m.emissiveIntensity !== 0) {
+        m.emissiveIntensity = 0;
+      }
+    }
+    if (drillGlowRef.current) {
+      drillGlowRef.current.visible = drillOn;
+      if (drillOn) {
+        drillSpin.current += dt * 14;
+        drillGlowRef.current.rotation.set(Math.PI / 2, 0, drillSpin.current);
+      }
     }
 
     if (shovelRef.current) {
@@ -167,6 +225,10 @@ export default function Player() {
           rotation={[0, Math.PI, 0]}
         />
       </group>
+      <mesh ref={drillGlowRef} visible={false} position={[0, -0.25, 0]}>
+        <torusGeometry args={[PLAYER_SIZE * 0.55, 0.05, 6, 20]} />
+        <meshBasicMaterial color={new THREE.Color(1.0, 0.6, 0.1)} toneMapped={false} />
+      </mesh>
       {shieldActive && (
         <mesh material={shieldMat}>
           <sphereGeometry args={[PLAYER_SIZE * 0.85, 16, 16]} />

@@ -1,0 +1,246 @@
+import { LANE_COUNT, BlockType, GameEvent, INITIAL_EMPTY_ROWS, GEN_POWERUP_MIN_ROW, GEN_POWERUP_MAX_GAP } from '../../constants';
+import type { BlockGrid } from '../grid';
+import type { Rng } from '../rng';
+import { Chunk, isLethal, isPowerup, pickPowerup } from './chunk';
+import { difficulty, minShiftGap, MAX_SHIFT_GAP, TUTORIAL_END_ROW } from './difficulty';
+import { BREATHER, PATTERNS, TUTORIAL_SEQUENCE, type PatternDef } from './patterns';
+import { carvePath, solvePath, type PathState } from './pathSolver';
+
+const B = BlockType;
+const L = LANE_COUNT;
+const START_LANE = Math.floor(L / 2);
+const FAR_PAST = -1000;
+
+/** Chunks with heat >= this are always followed by a breather. */
+const INTENSE_HEAT = 0.65;
+
+/**
+ * Pattern/chunk based level generator. Owns all generation state; one
+ * instance per simulation (see `generatorFor` in worldGen.ts). Rows must be
+ * requested in increasing order; requesting any other row restarts it.
+ */
+export class WorldGenerator {
+  /** Next row expected by `generate`. */
+  nextRow = INITIAL_EMPTY_ROWS;
+  readonly chunk = new Chunk();
+  /** Row index inside `chunk` of the next row to emit. */
+  pos = 0;
+  /** Path state at the end of the last *built* chunk. */
+  private readonly st: PathState = { lane: START_LANE, lastShiftRow: FAR_PAST, lastDashRow: FAR_PAST };
+
+  /** Safe-path lane of the most recently emitted row. */
+  pathLane = START_LANE;
+  /** Whether the most recently emitted row is a forced-dash row on the path. */
+  pathDash = false;
+  /** Pattern id of the most recently emitted row. */
+  patternId = '';
+
+  private stress = 0;
+  private forceBreather = false;
+  private lastPattern = -1;
+  private tutorialStep = 0;
+  private lastPowerupRow = 0;
+
+  /** Debug counters. */
+  carvedCells = 0;
+  chunksBuilt = 0;
+
+  private readonly weights = new Float64Array(PATTERNS.length);
+  private readonly rowBuf: BlockType[] = new Array<BlockType>(L).fill(B.EMPTY);
+
+  reset(): void {
+    this.nextRow = INITIAL_EMPTY_ROWS;
+    this.pos = 0;
+    this.chunk.n = 0;
+    this.st.lane = START_LANE;
+    this.st.lastShiftRow = FAR_PAST;
+    this.st.lastDashRow = FAR_PAST;
+    this.pathLane = START_LANE;
+    this.pathDash = false;
+    this.patternId = '';
+    this.stress = 0;
+    this.forceBreather = false;
+    this.lastPattern = -1;
+    this.tutorialStep = 0;
+    this.lastPowerupRow = 0;
+    this.carvedCells = 0;
+    this.chunksBuilt = 0;
+  }
+
+  /** Generate `row` into `grid`. Rows above INITIAL_EMPTY_ROWS stay empty. */
+  generate(grid: BlockGrid, row: number, ev: GameEvent, rng: Rng): void {
+    if (row < INITIAL_EMPTY_ROWS) return;
+    if (row !== this.nextRow) {
+      this.reset();
+      this.nextRow = row;
+    }
+    if (this.pos >= this.chunk.n) this.buildChunk(row, rng);
+
+    const c = this.chunk;
+    const r = this.pos;
+    const buf = this.rowBuf;
+    for (let l = 0; l < L; l++) buf[l] = c.cells[r * L + l] as BlockType;
+    const pl = c.path[r];
+    const dashRow = c.dash[r] === 1 && buf[pl] === B.CRACKED;
+
+    this.applyEvent(buf, row, pl, dashRow, ev, rng);
+    ensureTwoNonHard(buf, pl);
+
+    grid.setRow(row, buf);
+    this.pathLane = pl;
+    this.pathDash = buf[pl] === B.CRACKED;
+    this.patternId = c.patternId;
+    this.pos++;
+    this.nextRow = row + 1;
+  }
+
+  // -------------------------------------------------------------------------
+
+  private pickPattern(c: Chunk, startRow: number, rng: Rng): number {
+    if (startRow < TUTORIAL_END_ROW) {
+      const p = TUTORIAL_SEQUENCE[Math.min(this.tutorialStep, TUTORIAL_SEQUENCE.length - 1)];
+      this.tutorialStep++;
+      return PATTERNS.indexOf(p);
+    }
+    if (this.forceBreather) return PATTERNS.indexOf(BREATHER);
+
+    let total = 0;
+    for (let i = 0; i < PATTERNS.length; i++) {
+      const p = PATTERNS[i];
+      let w = 0;
+      if (!p.tutorial && startRow >= p.minRow) {
+        w = Math.max(0, p.weight(c));
+        if (i === this.lastPattern) w *= 0.15;
+      }
+      this.weights[i] = w;
+      total += w;
+    }
+    let x = rng.next() * total;
+    for (let i = 0; i < PATTERNS.length; i++) {
+      x -= this.weights[i];
+      if (x < 0 && this.weights[i] > 0) return i;
+    }
+    return PATTERNS.indexOf(BREATHER);
+  }
+
+  private buildChunk(startRow: number, rng: Rng): void {
+    const c = this.chunk;
+    const st = this.st;
+    c.rng = rng;
+    c.startRow = startRow;
+    c.diff = difficulty(startRow);
+    c.intensity = Math.min(1, Math.max(0, c.diff + (rng.next() - 0.5) * 0.4));
+    c.heat = 0;
+    c.gap = Math.min(MAX_SHIFT_GAP, minShiftGap(startRow + 24));
+    c.firstShift = Math.max(0, st.lastShiftRow + c.gap - startRow);
+    c.rowsSinceDash = startRow - st.lastDashRow;
+    c.rowsSincePowerup = startRow - this.lastPowerupRow;
+    c.powerupRow = -1;
+    c.entryReal = st.lane;
+    c.mirror = rng.next() < 0.5;
+    c.entry = c.mirror ? L - 1 - st.lane : st.lane;
+
+    const idx = this.pickPattern(c, startRow, rng);
+    const def: PatternDef = PATTERNS[idx];
+    c.patternIndex = idx;
+    c.patternId = def.id;
+    def.build(c);
+
+    if (!solvePath(c, st, rng)) {
+      this.carvedCells += carvePath(c, st);
+    }
+
+    // Powerup bookkeeping (+ a guaranteed one on the path if long overdue).
+    if (c.powerupRow >= 0) this.lastPowerupRow = c.powerupRow;
+    else if (startRow >= GEN_POWERUP_MIN_ROW && startRow + c.n - this.lastPowerupRow > GEN_POWERUP_MAX_GAP) {
+      const r = c.n - 1 - rng.int(Math.min(c.n, 3));
+      const i = r * L + c.path[r];
+      if (!isLethal(c.cells[i])) {
+        c.cells[i] = pickPowerup(rng);
+        this.lastPowerupRow = startRow + r;
+      }
+    }
+
+    // Pacing: breathers after intense chunks or when stress accumulates.
+    if (def.breather) {
+      this.stress = 0;
+      this.forceBreather = false;
+    } else {
+      this.stress += (c.heat * c.n) / 8;
+      const budget = 2.2 + 2.0 * c.diff;
+      this.forceBreather = startRow >= TUTORIAL_END_ROW && (c.heat >= INTENSE_HEAT || this.stress >= budget);
+    }
+    this.lastPattern = idx;
+    this.pos = 0;
+    this.chunksBuilt++;
+  }
+
+  /** Event modifier pass on one row. Never makes the path cell lethal. */
+  private applyEvent(buf: BlockType[], row: number, pl: number, dashRow: boolean, ev: GameEvent, rng: Rng): void {
+    switch (ev) {
+      case GameEvent.GEM_RUSH:
+        for (let l = 0; l < L; l++) {
+          const t = buf[l];
+          if (t === B.SOFT && rng.next() < 0.5) buf[l] = B.GEM;
+          else if (t === B.EMPTY && rng.next() < 0.3) buf[l] = B.GEM;
+        }
+        break;
+
+      case GameEvent.TREASURE_POCKET: {
+        for (let l = 0; l < L; l++) {
+          const t = buf[l];
+          if (t === B.HARD) {
+            const x = rng.next();
+            buf[l] = x < 0.06 ? B.HARD : x < 0.4 ? B.GEM : B.SOFT;
+          } else if (t === B.CRACKED || t === B.LAVA) buf[l] = B.GEM;
+          else if (t === B.SOFT && rng.next() < 0.3) buf[l] = B.GEM;
+        }
+        if (rng.next() < 0.1) {
+          const l = rng.int(L);
+          if (!isLethal(buf[l]) && buf[l] !== B.TNT && !isPowerup(buf[l])) {
+            buf[l] = pickPowerup(rng);
+            this.lastPowerupRow = row;
+          }
+        }
+        break;
+      }
+
+      case GameEvent.ROCK_RAIN: {
+        if (dashRow) break;
+        const p = 0.28 + 0.12 * difficulty(row);
+        for (let l = 0; l < L; l++) {
+          if (l === pl) continue;
+          const t = buf[l];
+          if ((t === B.SOFT || t === B.EMPTY || t === B.GEM) && rng.next() < p) buf[l] = B.HARD;
+        }
+        break;
+      }
+
+      case GameEvent.SPEED_TUNNEL:
+        // 1.8x speed: thin out the hazards a little.
+        for (let l = 0; l < L; l++) {
+          const t = buf[l];
+          if ((t === B.HARD || t === B.LAVA) && rng.next() < 0.4) buf[l] = B.SOFT;
+        }
+        break;
+
+      default:
+        break;
+    }
+  }
+}
+
+/** Old invariant: every row keeps >= 2 cells that are not HARD. Softens hard cells nearest the path. */
+function ensureTwoNonHard(buf: BlockType[], pl: number): void {
+  let ok = 0;
+  for (let l = 0; l < L; l++) if (buf[l] !== B.HARD) ok++;
+  for (let dist = 1; ok < 2 && dist < L; dist++) {
+    for (let side = 0; side < 2 && ok < 2; side++) {
+      const l = side === 0 ? pl - dist : pl + dist;
+      if (l >= 0 && l < L && buf[l] === B.HARD) {
+        buf[l] = B.SOFT;
+        ok++;
+      }
+    }
+  }
+}

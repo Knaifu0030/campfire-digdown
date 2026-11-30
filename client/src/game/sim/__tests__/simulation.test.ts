@@ -4,9 +4,12 @@ import {
   type SimState, type SimInput, type SimEvent,
 } from '../simulation';
 import { Rng } from '../rng';
+import { comboMultiplier } from '../simulation';
 import {
   BlockType, LANE_COUNT, DASH_COOLDOWN, DASH_DURATION, DEATH_DURATION,
-  SHIELD_DURATION, MAGNET_DURATION, SPEED_BURST_DURATION, INITIAL_EMPTY_ROWS,
+  SHIELD_DURATION, MAGNET_DURATION, SPEED_BURST_DURATION, INITIAL_EMPTY_ROWS, GameEvent,
+  LAVA_HEAT_PER_TOUCH, LAVA_HEAT_DECAY, DRILL_DURATION, COMBO_WINDOW, NEAR_MISS_WINDOW, EVENT_WARNING_TIME,
+  SCORE_SOFT, SCORE_GEM, SCORE_CRACKED, SCORE_TNT, SCORE_POWERUP, SCORE_NEAR_MISS,
 } from '../../constants';
 
 const NO_INPUT: SimInput = { moveLeft: false, moveRight: false, dash: false };
@@ -55,7 +58,7 @@ describe('determinism', () => {
     }
     const grid: number[] = [];
     for (let r = 0; r < 60; r++) for (let l = 0; l < LANE_COUNT; l++) grid.push(s.grid.get(l, r)?.type ?? 0);
-    return { log, grid, player: { ...s.player }, powerups: { ...s.powerups }, gems: s.gems, depth: s.depth, tick: s.tick, ev: { ...s.worldEvent } };
+    return { log, grid, player: { ...s.player }, powerups: { ...s.powerups }, gems: s.gems, score: s.score, combo: s.combo, bestCombo: s.bestCombo, stats: { ...s.stats }, heat: s.player.heat, depth: s.depth, tick: s.tick, ev: { ...s.worldEvent } };
   }
 
   it('same seed + same inputs => identical state and event stream', () => {
@@ -324,5 +327,473 @@ describe('world events', () => {
     ends.forEach((e, i) => expect(e.type === 'eventEnded' && starts[i].type === 'eventStarted' && e.event === starts[i].event).toBe(true));
     // never two events overlapping: started/ended strictly alternate
     log.forEach((e, i) => expect(e.type).toBe(i % 2 === 0 ? 'eventStarted' : 'eventEnded'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 2 gameplay
+// ---------------------------------------------------------------------------
+
+function rowOfMany(cells: Record<number, BlockType>): BlockType[] {
+  const r = new Array<BlockType>(LANE_COUNT).fill(B.EMPTY);
+  for (const [l, t] of Object.entries(cells)) r[Number(l)] = t;
+  return r;
+}
+const of = <T extends SimEvent['type']>(evs: SimEvent[], type: T) =>
+  evs.filter((e) => e.type === type) as Extract<SimEvent, { type: T }>[];
+/** Step n times, collecting events. */
+function stepN(s: SimState, n: number, input: Partial<SimInput> = {}): SimEvent[] {
+  const all: SimEvent[] = [];
+  for (let i = 0; i < n; i++) all.push(...step(s, i === 0 ? input : {}));
+  return all;
+}
+
+describe('cracked rock', () => {
+  it('kills without a dash and reports the cause', () => {
+    const s = blankSim();
+    s.grid.setRow(2, rowOf(B.CRACKED, lane(s)));
+    const evs = runPast(s, 2);
+    expect(s.player.alive).toBe(false);
+    expect(of(evs, 'died')[0]).toMatchObject({ cause: 'cracked', row: 2 });
+  });
+
+  it('breaks when dashing through it, scoring and emitting crackedSmashed', () => {
+    const s = blankSim();
+    s.grid.setRow(2, rowOf(B.CRACKED, lane(s)));
+    step(s, { dash: true });
+    const evs = runPast(s, 2);
+    expect(s.player.alive).toBe(true);
+    expect(s.grid.get(lane(s), 2)!.broken).toBe(true);
+    expect(of(evs, 'crackedSmashed')).toEqual([{ type: 'crackedSmashed', lane: lane(s), row: 2, by: 'dash' }]);
+    expect(evs.some((e) => e.type === 'blockBroken' && e.blockType === B.CRACKED)).toBe(true);
+    expect(s.stats.crackedSmashed).toBe(1);
+    expect(s.score).toBeGreaterThanOrEqual(SCORE_CRACKED);
+    expect(s.combo).toBe(1);
+  });
+
+  it('is absorbed by a shield like hard rock when not dashing', () => {
+    const s = blankSim();
+    s.powerups.shield = 10;
+    s.grid.setRow(2, rowOf(B.CRACKED, lane(s)));
+    const evs = runPast(s, 2);
+    expect(s.player.alive).toBe(true);
+    expect(s.powerups.shield).toBe(0);
+    expect(has(evs, 'shieldBroken')).toBe(true);
+  });
+
+  it('a dash smash does not consume the shield', () => {
+    const s = blankSim();
+    s.powerups.shield = 10;
+    s.grid.setRow(2, rowOf(B.CRACKED, lane(s)));
+    step(s, { dash: true });
+    runPast(s, 2);
+    expect(s.powerups.shield).toBeGreaterThan(9);
+  });
+});
+
+describe('dash rework', () => {
+  it('does not protect against hard rock', () => {
+    const s = blankSim();
+    s.grid.setRow(2, rowOf(B.HARD, lane(s)));
+    step(s, { dash: true });
+    const evs = runPast(s, 2);
+    expect(s.player.alive).toBe(false);
+    expect(of(evs, 'died')[0].cause).toBe('rock');
+  });
+});
+
+describe('drill', () => {
+  it('is collected from its block with a 4s timer and expires with an event', () => {
+    const s = blankSim();
+    s.grid.setRow(1, rowOf(B.POWERUP_DRILL, lane(s)));
+    const evs = runPast(s, 1);
+    expect(of(evs, 'powerupCollected')[0]).toMatchObject({ powerup: 'drill', duration: DRILL_DURATION });
+    expect(s.powerups.drill).toBeCloseTo(DRILL_DURATION, 1);
+    const later: SimEvent[] = [];
+    for (let i = 0; i < Math.ceil((DRILL_DURATION + 0.1) / FIXED_DT); i++) later.push(...step(s));
+    expect(s.powerups.drill).toBe(0);
+    expect(of(later, 'powerupExpired')).toContainEqual({ type: 'powerupExpired', powerup: 'drill' });
+  });
+
+  it('breaks hard and cracked rock without consuming the shield', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.powerups.shield = 10;
+    s.powerups.drill = 10;
+    s.grid.setRow(2, rowOf(B.HARD, l));
+    s.grid.setRow(4, rowOf(B.CRACKED, l));
+    const evs = runPast(s, 4);
+    expect(s.player.alive).toBe(true);
+    expect(s.grid.get(l, 2)!.broken).toBe(true);
+    expect(s.grid.get(l, 4)!.broken).toBe(true);
+    expect(s.powerups.shield).toBeGreaterThan(5);
+    expect(has(evs, 'shieldBroken')).toBe(false);
+  });
+
+  it('makes lava harmless and speeds the fall by x1.3', () => {
+    const s = blankSim(), ref = blankSim();
+    s.powerups.drill = 10;
+    s.grid.setRow(2, rowOf(B.LAVA, lane(s)));
+    step(s); step(ref);
+    expect(s.player.speed / ref.player.speed).toBeCloseTo(1.3, 5);
+    runPast(s, 2);
+    expect(s.player.heat).toBe(0);
+    expect(s.player.alive).toBe(true);
+  });
+});
+
+describe('TNT', () => {
+  it('is safe to dig and clears the 3x3 including hard, cracked and lava', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(5, rowOfMany({ [l]: B.TNT, [l - 1]: B.HARD, [l + 1]: B.CRACKED, [l - 3]: B.HARD }));
+    s.grid.setRow(4, rowOfMany({ [l]: B.SOFT, [l - 1]: B.LAVA }));
+    s.grid.setRow(6, rowOfMany({ [l + 1]: B.HARD, [l]: B.SOFT, [l + 2]: B.HARD }));
+    const evs = runPast(s, 5);
+    expect(s.player.alive).toBe(true);
+    expect(of(evs, 'tntExploded')).toEqual([{ type: 'tntExploded', lane: l, row: 5 }]);
+    for (const [ll, r] of [[l, 5], [l - 1, 5], [l + 1, 5], [l, 4], [l - 1, 4], [l + 1, 6], [l, 6]]) {
+      expect(s.grid.get(ll, r)!.broken, `cell ${ll},${r}`).toBe(true);
+    }
+    // outside the blast stays intact
+    expect(s.grid.get(l - 3, 5)!.broken).toBe(false);
+    expect(s.grid.get(l + 2, 6)!.broken).toBe(false);
+    expect(s.player.heat).toBe(0);
+    expect(s.stats.tntExploded).toBe(1);
+    expect(s.score).toBeGreaterThanOrEqual(SCORE_TNT);
+  });
+
+  it('collects gems and powerups in range (source tnt)', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(5, rowOfMany({ [l]: B.TNT, [l - 1]: B.GEM, [l + 1]: B.POWERUP_SHIELD }));
+    s.grid.setRow(6, rowOfMany({ [l + 1]: B.GEM }));
+    const evs = runPast(s, 5);
+    expect(s.gems).toBe(2);
+    expect(of(evs, 'gemCollected').every((e) => e.source === 'tnt')).toBe(true);
+    expect(s.powerups.shield).toBeGreaterThan(0);
+    expect(s.stats.powerupsCollected).toBe(1);
+  });
+
+  it('chain-explodes neighbouring TNT, reaching blocks beyond the first blast', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(5, rowOfMany({ [l]: B.TNT, [l + 1]: B.TNT }));
+    s.grid.setRow(6, rowOfMany({ [l + 2]: B.TNT }));
+    s.grid.setRow(7, rowOfMany({ [l + 3]: B.HARD, [l + 2]: B.SOFT }));
+    const evs = runPast(s, 5);
+    expect(of(evs, 'tntExploded')).toHaveLength(3);
+    expect(s.grid.get(l + 3, 7)!.broken).toBe(true);
+    expect(s.grid.get(l + 2, 7)!.broken).toBe(true);
+    expect(s.stats.tntExploded).toBe(3);
+    expect(s.combo).toBeGreaterThanOrEqual(3);
+  });
+
+  it('survives a long chain without recursion trouble', () => {
+    const s = blankSim();
+    for (let r = 5; r < 60; r++) s.grid.setRow(r, new Array<BlockType>(LANE_COUNT).fill(B.TNT));
+    const evs = runPast(s, 5);
+    expect(of(evs, 'tntExploded').length).toBe(7 * 55);
+    expect(s.player.alive).toBe(true);
+  });
+});
+
+describe('lava heat', () => {
+  it('accumulates per touch, breaks the cell and emits lavaTouched', () => {
+    const s = blankSim();
+    s.grid.setRow(2, rowOf(B.LAVA, lane(s)));
+    const evs = runPast(s, 2);
+    expect(s.player.alive).toBe(true);
+    expect(s.grid.get(lane(s), 2)!.broken).toBe(true);
+    expect(of(evs, 'lavaTouched')[0].heat).toBeCloseTo(LAVA_HEAT_PER_TOUCH, 2);
+    expect(s.player.heat).toBeGreaterThan(LAVA_HEAT_PER_TOUCH - 0.1);
+  });
+
+  it('decays at LAVA_HEAT_DECAY per second', () => {
+    const s = blankSim();
+    s.player.heat = 0.5;
+    const steps = Math.round(1 / FIXED_DT);
+    stepN(s, steps);
+    expect(s.player.heat).toBeCloseTo(0.5 - LAVA_HEAT_DECAY, 2);
+    stepN(s, steps * 5);
+    expect(s.player.heat).toBe(0);
+  });
+
+  it('two quick touches are fatal (cause lava); spaced touches are survivable', () => {
+    const quick = blankSim();
+    quick.grid.setRow(2, rowOf(B.LAVA, lane(quick)));
+    quick.grid.setRow(3, rowOf(B.LAVA, lane(quick)));
+    const evs = runPast(quick, 3);
+    expect(quick.player.alive).toBe(false);
+    expect(of(evs, 'died')[0].cause).toBe('lava');
+
+    const slow = blankSim();
+    slow.grid.setRow(2, rowOf(B.LAVA, lane(slow)));
+    slow.grid.setRow(30, rowOf(B.LAVA, lane(slow)));
+    runPast(slow, 30);
+    expect(slow.player.alive).toBe(true);
+  });
+
+  it('shield does not help against lava heat', () => {
+    const s = blankSim();
+    s.powerups.shield = 10;
+    s.player.heat = 0.6;
+    s.grid.setRow(2, rowOf(B.LAVA, lane(s)));
+    runPast(s, 2);
+    expect(s.player.alive).toBe(false);
+  });
+
+  it('dashing through lava breaks it with no heat', () => {
+    const s = blankSim();
+    s.grid.setRow(1, rowOf(B.LAVA, lane(s)));
+    s.grid.setRow(2, rowOf(B.LAVA, lane(s)));
+    step(s, { dash: true });
+    const evs = runPast(s, 2);
+    expect(s.player.dashActive).toBe(true);
+    expect(s.player.alive).toBe(true);
+    expect(s.player.heat).toBe(0);
+    expect(has(evs, 'lavaTouched')).toBe(false);
+    expect(s.grid.get(lane(s), 2)!.broken).toBe(true);
+  });
+});
+
+describe('score and combo', () => {
+  it('multiplier is 1 + 0.1 per combo, capped at x5', () => {
+    expect(comboMultiplier(0)).toBe(1);
+    expect(comboMultiplier(5)).toBe(1.5);
+    expect(comboMultiplier(40)).toBe(5);
+    expect(comboMultiplier(400)).toBe(5);
+  });
+
+  it('depth gives +1 per row at x1', () => {
+    const s = blankSim();
+    runPast(s, 10);
+    expect(s.score).toBe(s.depth);
+    expect(s.depth).toBeGreaterThanOrEqual(10);
+  });
+
+  it('awards the documented points and emits scoreAwarded', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(3, rowOf(B.SOFT, l));
+    const evs = runPast(s, 3);
+    expect(of(evs, 'scoreAwarded')).toContainEqual({ type: 'scoreAwarded', points: SCORE_SOFT, reason: 'soft', lane: l, row: 3 });
+    expect(s.combo).toBe(0);
+
+    const g = blankSim();
+    g.grid.setRow(3, rowOf(B.GEM, l));
+    const gev = runPast(g, 3);
+    expect(of(gev, 'scoreAwarded')).toContainEqual({ type: 'scoreAwarded', points: SCORE_GEM, reason: 'gem', lane: l, row: 3 });
+    expect(of(gev, 'comboChanged')).toEqual([{ type: 'comboChanged', combo: 1, multiplier: 1.1 }]);
+
+    const p = blankSim();
+    p.grid.setRow(3, rowOf(B.POWERUP_MAGNET, l));
+    const pev = runPast(p, 3);
+    expect(of(pev, 'scoreAwarded')).toContainEqual({ type: 'scoreAwarded', points: SCORE_POWERUP, reason: 'powerup', lane: l, row: 3 });
+    expect(p.combo).toBe(0);
+  });
+
+  it('scales awards by the current multiplier (rounded)', () => {
+    const s = blankSim();
+    s.combo = 10; // x2
+    s.comboTimer = 100;
+    s.grid.setRow(3, rowOf(B.SOFT, lane(s)));
+    s.grid.setRow(4, rowOf(B.GEM, lane(s)));
+    const evs = runPast(s, 4);
+    const pts = of(evs, 'scoreAwarded').map((e) => [e.reason, e.points]);
+    expect(pts).toContainEqual(['soft', SCORE_SOFT * 2]);
+    // gem collected as a nearby gem (row 3 -> row 4) while still at x2, or via dig; either way x2 then x2.1
+    const gem = of(evs, 'scoreAwarded').find((e) => e.reason === 'gem')!;
+    expect(gem.points).toBe(Math.round(SCORE_GEM * 2));
+    expect(s.combo).toBe(11);
+  });
+
+  it('gems, cracked smashes, TNT and near misses all feed the same combo', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(2, rowOf(B.GEM, l));
+    s.grid.setRow(4, rowOf(B.TNT, l));
+    runPast(s, 4);
+    expect(s.combo).toBeGreaterThanOrEqual(2);
+    expect(s.bestCombo).toBe(s.combo);
+    expect(s.comboTimer).toBeCloseTo(COMBO_WINDOW, 1);
+  });
+
+  it('combo resets after COMBO_WINDOW without a new action and emits comboEnded', () => {
+    const s = blankSim();
+    s.grid.setRow(1, rowOf(B.GEM, lane(s)));
+    runPast(s, 1);
+    expect(s.combo).toBe(1);
+    const left = s.comboTimer;
+    const all: SimEvent[] = [];
+    for (let i = 0; i < Math.floor((left - 0.1) / FIXED_DT); i++) all.push(...step(s));
+    expect(s.combo).toBe(1);
+    for (let i = 0; i < Math.ceil(0.3 / FIXED_DT); i++) all.push(...step(s));
+    expect(s.combo).toBe(0);
+    expect(s.bestCombo).toBe(1);
+    expect(of(all, 'comboEnded')).toEqual([{ type: 'comboEnded', best: 1 }]);
+    expect(of(all, 'comboChanged').pop()).toEqual({ type: 'comboChanged', combo: 0, multiplier: 1 });
+  });
+
+  it('a fresh action refreshes the window', () => {
+    const s = blankSim();
+    s.combo = 3;
+    s.comboTimer = 0.5;
+    s.grid.setRow(1, rowOf(B.GEM, lane(s)));
+    runPast(s, 1);
+    expect(s.comboTimer).toBeGreaterThan(COMBO_WINDOW - 0.6);
+  });
+
+  it('stats track the run', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(2, rowOf(B.SOFT, l));
+    s.grid.setRow(3, rowOf(B.GEM, l));
+    runPast(s, 5);
+    expect(s.stats).toMatchObject({ blocksBroken: 2, gemsCollected: 1, nearMisses: 0, crackedSmashed: 0, tntExploded: 0 });
+    expect(s.stats.maxSpeed).toBeGreaterThan(0);
+  });
+
+  it('resetSim clears score, combo, stats, heat and drill', () => {
+    const s = blankSim();
+    s.grid.setRow(2, rowOf(B.GEM, lane(s)));
+    runPast(s, 3);
+    s.player.heat = 0.5;
+    s.powerups.drill = 2;
+    resetSim(1, s, { pregenerate: false });
+    expect(s).toMatchObject({ score: 0, combo: 0, comboTimer: 0, bestCombo: 0 });
+    expect(s.stats).toEqual({ blocksBroken: 0, gemsCollected: 0, nearMisses: 0, crackedSmashed: 0, tntExploded: 0, powerupsCollected: 0, maxSpeed: 0 });
+    expect(s.player.heat).toBe(0);
+    expect(s.powerups.drill).toBe(0);
+  });
+});
+
+describe('near miss', () => {
+  it('awards a near miss for a late dodge past adjacent rock, once per row', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(1, rowOf(B.HARD, l));
+    step(s, { moveRight: true }); // dodge right: now lane l+1, rock at l (adjacent)
+    const evs = runPast(s, 2);
+    expect(s.player.alive).toBe(true);
+    const nm = of(evs, 'nearMiss');
+    expect(nm.filter((e) => e.row === 1)).toHaveLength(1);
+    expect(s.stats.nearMisses).toBe(nm.length);
+    expect(of(evs, 'scoreAwarded')).toContainEqual({ type: 'scoreAwarded', points: SCORE_NEAR_MISS, reason: 'nearMiss', lane: l + 1, row: 1 });
+    expect(s.combo).toBeGreaterThanOrEqual(1);
+  });
+
+  it('cracked rock next to the lane also counts', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(1, rowOf(B.CRACKED, l));
+    step(s, { moveLeft: true });
+    runPast(s, 2);
+    expect(s.stats.nearMisses).toBe(1);
+  });
+
+  it('does not count when merely cruising beside rock (no recent lane change)', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(2, rowOf(B.HARD, l + 1));
+    s.grid.setRow(3, rowOf(B.HARD, l - 1));
+    runPast(s, 4);
+    expect(s.stats.nearMisses).toBe(0);
+  });
+
+  it('does not count once the lane change is older than NEAR_MISS_WINDOW', () => {
+    const s = blankSim();
+    const l = lane(s);
+    step(s, { moveRight: true });
+    stepN(s, Math.ceil((NEAR_MISS_WINDOW + 0.1) / FIXED_DT));
+    const row = s.player.lastCheckedRow + 3;
+    s.grid.setRow(row, rowOf(B.HARD, l));
+    runPast(s, row + 1);
+    expect(s.stats.nearMisses).toBe(0);
+  });
+
+  it('a wall bump (no lane change) does not refresh the window', () => {
+    const s = blankSim();
+    for (let i = 0; i < LANE_COUNT; i++) step(s, { moveLeft: true });
+    stepN(s, Math.ceil((NEAR_MISS_WINDOW + 0.1) / FIXED_DT));
+    step(s, { moveLeft: true }); // blocked by the wall
+    const row = s.player.lastCheckedRow + 2;
+    s.grid.setRow(row, rowOf(B.HARD, 1));
+    runPast(s, row + 1);
+    expect(s.stats.nearMisses).toBe(0);
+  });
+
+  it('does not count when the dodge itself lands on a lethal block', () => {
+    const s = blankSim();
+    const l = lane(s);
+    s.grid.setRow(1, rowOfMany({ [l]: B.HARD, [l + 1]: B.HARD }));
+    step(s, { moveRight: true });
+    runPast(s, 2);
+    expect(s.player.alive).toBe(false);
+    expect(s.stats.nearMisses).toBe(0);
+  });
+});
+
+describe('event warnings', () => {
+  it('announces an event EVENT_WARNING_TIME before it starts, and the generator only sees it once active', () => {
+    const s = blankSim(5);
+    s.worldEvent.nextEventIn = 0.05;
+    let warnTick = -1, startTick = -1;
+    let warning: SimEvent | undefined;
+    for (let i = 0; i < 120 * 5 && startTick < 0; i++) {
+      step(s);
+      const w = of(s.events, 'eventWarning')[0];
+      if (w) {
+        warnTick = s.tick;
+        warning = w;
+        expect(s.worldEvent.pending).toBe(w.event);
+        expect(s.worldEvent.active).toBe(GameEvent.NONE);
+      }
+      if (warnTick >= 0 && startTick < 0 && s.worldEvent.pending !== GameEvent.NONE) {
+        expect(s.worldEvent.active).toBe(GameEvent.NONE);
+        expect(s.worldEvent.warningLeft).toBeGreaterThan(0);
+      }
+      if (has(s.events, 'eventStarted')) startTick = s.tick;
+    }
+    expect(warning).toMatchObject({ type: 'eventWarning', startsIn: EVENT_WARNING_TIME });
+    expect(startTick).toBeGreaterThan(warnTick);
+    expect((startTick - warnTick) * FIXED_DT).toBeGreaterThanOrEqual(EVENT_WARNING_TIME - FIXED_DT);
+    expect((startTick - warnTick) * FIXED_DT).toBeLessThan(EVENT_WARNING_TIME + 2 * FIXED_DT);
+    expect(s.worldEvent.pending).toBe(GameEvent.NONE);
+    expect(s.worldEvent.active).toBe((warning as { event: GameEvent }).event);
+  });
+
+  it('only one warning/event at a time; warning, start, end strictly in order', () => {
+    const s = blankSim(8);
+    s.worldEvent.nextEventIn = 0.1;
+    const order: string[] = [];
+    for (let i = 0; i < 120 * 50; i++) {
+      step(s);
+      for (const e of s.events) if (e.type === 'eventWarning' || e.type === 'eventStarted' || e.type === 'eventEnded') order.push(e.type);
+    }
+    expect(order.length).toBeGreaterThanOrEqual(3);
+    order.forEach((t, i) => expect(t).toBe(['eventWarning', 'eventStarted', 'eventEnded'][i % 3]));
+  });
+});
+
+describe('phase 2 determinism', () => {
+  it('a hand-built mixed shaft plays out identically twice', () => {
+    const play = () => {
+      const s = blankSim(3);
+      for (let r = 2; r < 80; r += 2) {
+        const types = [B.SOFT, B.CRACKED, B.TNT, B.LAVA, B.GEM, B.HARD, B.POWERUP_DRILL];
+        s.grid.setRow(r, rowOfMany({ [(r * 3) % LANE_COUNT]: types[(r / 2) % types.length], [(r * 5 + 1) % LANE_COUNT]: B.GEM }));
+      }
+      const rng = new Rng(5);
+      const log: string[] = [];
+      for (let i = 0; i < 3000; i++) {
+        stepSim(FIXED_DT, { moveLeft: rng.chance(0.03), moveRight: rng.chance(0.03), dash: rng.chance(0.02) }, s);
+        if (s.events.length) log.push(JSON.stringify(s.events));
+      }
+      return { log, score: s.score, stats: { ...s.stats }, combo: s.combo, tick: s.tick };
+    };
+    const a = play();
+    expect(a.log.length).toBeGreaterThan(0);
+    expect(a).toEqual(play());
   });
 });

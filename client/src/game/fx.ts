@@ -125,3 +125,87 @@ export function spawnDeathParticles(x: number, y: number) {
     });
   }
 }
+
+/** Big fiery burst for a TNT blast (warm colours, wide spread). */
+export function spawnExplosion(lane: number, row: number) {
+  const x = getLaneX(lane);
+  const y = getRowY(row);
+  for (let i = 0; i < 56; i++) {
+    const angle = (i / 56) * Math.PI * 2 + Math.random() * 0.3;
+    const spd = 3 + Math.random() * 8;
+    const hot = Math.random();
+    pushParticle({
+      x: x + (Math.random() - 0.5) * 0.6,
+      y: y + (Math.random() - 0.5) * 0.6,
+      z: (Math.random() - 0.5) * 0.6,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd * 0.9 + 1,
+      vz: (Math.random() - 0.5) * spd * 0.8,
+      life: 0.4 + Math.random() * 0.5,
+      color: [1.0, 0.25 + hot * 0.65, hot > 0.8 ? 0.5 : 0.05],
+      size: 0.07 + Math.random() * 0.14,
+    });
+  }
+}
+
+/** Icy-blue shards for smashed cracked rock. */
+export function spawnCrackedSmash(lane: number, row: number) {
+  const x = getLaneX(lane);
+  const y = getRowY(row);
+  for (let i = 0; i < 26; i++) {
+    const angle = (i / 26) * Math.PI * 2 + Math.random() * 0.4;
+    const spd = 3 + Math.random() * 5;
+    const bright = 0.6 + Math.random() * 0.4;
+    pushParticle({
+      x: x + (Math.random() - 0.5) * 0.5,
+      y: y + (Math.random() - 0.5) * 0.5,
+      z: (Math.random() - 0.5) * 0.4,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd + 1.5,
+      vz: (Math.random() - 0.5) * spd * 0.6,
+      life: 0.35 + Math.random() * 0.4,
+      color: [0.55 * bright, 0.8 * bright, 1.0 * bright],
+      size: 0.05 + Math.random() * 0.1,
+    });
+  }
+}
+
+/** Orange embers when lava is touched or dashed through. */
+export function spawnLavaSplash(lane: number, row: number) {
+  const x = getLaneX(lane);
+  const y = getRowY(row);
+  for (let i = 0; i < 18; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = 2 + Math.random() * 4;
+    pushParticle({
+      x: x + (Math.random() - 0.5) * 0.5,
+      y: y + (Math.random() - 0.5) * 0.4,
+      z: (Math.random() - 0.5) * 0.4,
+      vx: Math.cos(angle) * spd,
+      vy: Math.abs(Math.sin(angle)) * spd + 2,
+      vz: (Math.random() - 0.5) * 2,
+      life: 0.4 + Math.random() * 0.4,
+      color: [1.0, 0.35 + Math.random() * 0.3, 0.05],
+      size: 0.05 + Math.random() * 0.07,
+    });
+  }
+}
+
+/** Small white-cyan spark for a near miss, at the player's side. */
+export function spawnNearMissSpark(x: number, y: number) {
+  for (let i = 0; i < 8; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = 1.5 + Math.random() * 3;
+    pushParticle({
+      x: x + (Math.random() - 0.5) * 0.3,
+      y: y + (Math.random() - 0.5) * 0.3,
+      z: 0.3,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd + 1,
+      vz: Math.random() * 1.5,
+      life: 0.2 + Math.random() * 0.2,
+      color: [0.9, 1.0, 1.0],
+      size: 0.03 + Math.random() * 0.04,
+    });
+  }
+}

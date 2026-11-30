@@ -9,7 +9,12 @@ export default function GameOverScreen() {
   const [phase, setPhase] = useState<'flash' | 'fadeIn' | 'ready'>('flash');
   const depth = useGameStore((s) => s.depth);
   const gems = useGameStore((s) => s.gems);
-  const highScore = useGameStore((s) => s.highScore);
+  const score = useGameStore((s) => s.score);
+  const bestCombo = useGameStore((s) => s.bestCombo);
+  const bestDepth = useGameStore((s) => s.bestDepth);
+  const bestScore = useGameStore((s) => s.bestScore);
+  const newBestDepth = useGameStore((s) => s.newBestDepth);
+  const newBestScore = useGameStore((s) => s.newBestScore);
   const totalGems = useGameStore((s) => s.totalGems);
   const restart = useGameStore((s) => s.restart);
   const restartedRef = useRef(false);
@@ -53,8 +58,6 @@ export default function GameOverScreen() {
       window.removeEventListener('keydown', onKey);
     };
   }, []);
-
-  const isNewBest = Math.floor(depth) >= highScore && highScore > 0;
 
   return (
     <>
@@ -115,12 +118,16 @@ export default function GameOverScreen() {
               color: '#fff',
               lineHeight: 1,
               textShadow: '0 0 40px rgba(255,50,50,0.3), 0 0 80px rgba(255,50,50,0.1)',
+              fontVariantNumeric: 'tabular-nums',
             }}
           >
-            {Math.floor(depth)}m
+            {score.toLocaleString()}
+          </div>
+          <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.35)', letterSpacing: 4, marginTop: 4 }}>
+            SCORE
           </div>
 
-          {isNewBest && (
+          {(newBestScore || newBestDepth) && (
             <div
               style={{
                 fontSize: 16,
@@ -132,22 +139,25 @@ export default function GameOverScreen() {
                 animation: 'pulse 1.5s ease-in-out infinite',
               }}
             >
-              NEW BEST!
+              {newBestScore && newBestDepth ? 'NEW BEST SCORE + DEPTH!' : newBestScore ? 'NEW BEST SCORE!' : 'NEW BEST DEPTH!'}
             </div>
           )}
 
           <div
             style={{
               display: 'flex',
-              gap: 36,
+              gap: 28,
               justifyContent: 'center',
-              marginTop: 28,
+              flexWrap: 'wrap',
+              marginTop: 24,
               marginBottom: 36,
             }}
           >
-            <StatBox label="DEPTH" value={`${Math.floor(depth)}m`} />
+            <StatBox label="DEPTH" value={`${Math.floor(depth)}m`} badge={newBestDepth} />
             <StatBox label="GEMS" value={`${gems}`} color="#ffd700" />
-            <StatBox label="BEST" value={`${highScore}m`} />
+            <StatBox label="BEST COMBO" value={`${bestCombo}`} color="#ff9a3c" />
+            <StatBox label="BEST SCORE" value={bestScore.toLocaleString()} badge={newBestScore} />
+            <StatBox label="BEST DEPTH" value={`${bestDepth}m`} />
           </div>
 
           <div style={{ marginTop: -18, marginBottom: 28, fontSize: 12, color: 'rgba(255,215,0,0.5)', letterSpacing: 2 }}>
@@ -209,7 +219,7 @@ export default function GameOverScreen() {
   );
 }
 
-function StatBox({ label, value, color }: { label: string; value: string; color?: string }) {
+function StatBox({ label, value, color, badge }: { label: string; value: string; color?: string; badge?: boolean }) {
   return (
     <div style={{ textAlign: 'center' }}>
       <div
@@ -221,6 +231,7 @@ function StatBox({ label, value, color }: { label: string; value: string; color?
         }}
       >
         {label}
+        {badge && <span style={{ color: '#ffd700', marginLeft: 6 }}>NEW</span>}
       </div>
       <div
         style={{

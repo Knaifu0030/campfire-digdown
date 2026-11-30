@@ -6,16 +6,22 @@ import {
   spawnBlockParticles,
   spawnGemSparkles,
   spawnDeathParticles,
+  spawnExplosion,
+  spawnCrackedSmash,
+  spawnLavaSplash,
+  spawnNearMissSpark,
 } from './fx';
 import type { SimEvent } from './sim/events';
 import { addSimEventListener } from './session';
 import { useGameStore } from './useGameStore';
+import { sim } from './sim/simulation';
 import { BlockType, getLayerColors } from './constants';
 
 const POWERUP_PARTICLE_COLORS = {
   shield: [0.2, 0.5, 1.0],
   magnet: [0.8, 0.2, 1.0],
   speedBurst: [0.2, 1.0, 0.3],
+  drill: [1.0, 0.55, 0.1],
 } as const;
 
 const MAX_PARTICLES = 600;
@@ -38,7 +44,21 @@ export default function Particles() {
         case 'blockBroken':
           if (e.blockType === BlockType.SOFT) {
             spawnBlockParticles(e.lane, e.row, getLayerColors(e.row).softBlock, 10, 3);
+          } else if (e.blockType === BlockType.LAVA) {
+            spawnLavaSplash(e.lane, e.row);
+          } else if (e.blockType === BlockType.HARD) {
+            // Hard rock broken by shield (extra burst follows) or drill.
+            spawnBlockParticles(e.lane, e.row, getLayerColors(e.row).hardBlock, 10, 3.5);
           }
+          break;
+        case 'crackedSmashed':
+          spawnCrackedSmash(e.lane, e.row);
+          break;
+        case 'tntExploded':
+          spawnExplosion(e.lane, e.row);
+          break;
+        case 'nearMiss':
+          spawnNearMissSpark(sim.player.visualX + (e.lane > 3 ? -0.5 : 0.5), sim.player.y);
           break;
         case 'shieldBroken':
           spawnBlockParticles(e.lane, e.row, [0.3, 0.8, 1.0], 18, 5);
