@@ -339,7 +339,7 @@ function BoardStatus({ daily, score, depth, onName }: { daily: boolean; score: n
       main = mine.board === 'daily'
         ? <>Rank <Num>#{fmt(mine.rank)}</Num> on {mine.date && mine.date !== today ? `the ${mine.date}` : "today's"} board</>
         : <>Rank <Num>#{fmt(mine.rank)}</Num> all-time</>;
-      note = mine.outcome === 'improved' ? 'New personal best on this board' : mine.outcome === 'inserted' ? 'First score on this board' : mine.outcome === 'kept' ? 'Your best run on this board keeps its place' : 'Already posted';
+      note = mine.outcome === 'improved' ? 'New personal best on this board' : mine.outcome === 'inserted' ? 'Score posted' : mine.outcome === 'kept' ? 'Your best run on this board keeps its place' : 'Already posted';
       break;
     case 'queued':
       icon = 'refresh'; tone = UI.cool; main = "Will post when you're back online";

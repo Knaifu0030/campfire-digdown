@@ -25,7 +25,7 @@ type Load =
   | { kind: 'disabled' };
 
 const CSS = `
-.lb-bar{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:.5rem;padding:.25rem 0 .625rem;background:linear-gradient(180deg,rgba(12,9,6,.9) 80%,rgba(12,9,6,0))}
+.lb-bar{position:sticky;top:0;z-index:3;display:flex;flex-direction:column;gap:.5rem;padding:.25rem 0 .625rem;background:linear-gradient(180deg,#0d0906 84%,rgba(13,9,6,0))}
 .lb-tabs{display:flex;gap:.5rem;align-items:center}
 .lb-tabs .dd-seg{flex:1;display:flex}
 .lb-tabs .dd-seg .dd-btn{flex:1;white-space:nowrap;padding-left:.5rem;padding-right:.5rem;gap:.375rem}
@@ -45,13 +45,13 @@ const CSS = `
 .lb-col{display:none;text-align:right;color:${UI.inkDim};font-size:.9375rem}
 .lb-head .lb-col{font-size:.6875rem}
 .lb-you{display:inline-block;margin-left:.375rem;padding:0 .4rem;border-radius:.4rem;background:${UI.ember};color:#2a1405;font-size:.6875rem;font-weight:800;letter-spacing:.08em;vertical-align:.1em}
-.lb-pin{position:sticky;bottom:-.5rem;z-index:2;padding-top:.5rem;margin-top:.375rem;background:linear-gradient(0deg,rgba(14,10,7,.97) 70%,rgba(14,10,7,0))}
+.lb-pin{position:sticky;bottom:-.5rem;z-index:2;padding-top:.5rem;margin-top:.375rem;background:linear-gradient(0deg,#0d0906 74%,rgba(13,9,6,0))}
 @media (min-width:560px){
  .lb-head,.lb-row{grid-template-columns:3rem minmax(0,1fr) 7rem 5rem 5rem}
  .lb-sub{display:none}.lb-col{display:block}
 }
 @keyframes lb-shimmer{0%{background-position:-20rem 0}100%{background-position:20rem 0}}
-.lb-skel{height:3.5rem;border-radius:.75rem;border:1px solid rgba(255,214,150,.08);background:linear-gradient(90deg,rgba(255,214,150,.04) 0,rgba(255,214,150,.13) 8rem,rgba(255,214,150,.04) 16rem) 0 0/40rem 100% rgba(24,16,10,.6);animation:lb-shimmer 1.3s linear infinite}
+.lb-skel{height:3.5rem;border-radius:.75rem;border:1px solid rgba(255,214,150,.08);background:linear-gradient(90deg,rgba(255,214,150,.05) 0,rgba(255,214,150,.17) 8rem,rgba(255,214,150,.05) 16rem) 0 0/40rem 100% rgba(24,16,10,.6);animation:lb-shimmer 1.3s linear infinite}
 html[data-rm="1"] .lb-skel{animation:none}
 .lb-state{display:flex;flex-direction:column;align-items:center;gap:.75rem;text-align:center;padding:2.5rem 1rem;color:${UI.inkDim}}
 .lb-state h3{margin:0;color:${UI.ink};font-size:1.75rem;line-height:1.1}
